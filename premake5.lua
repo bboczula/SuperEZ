@@ -190,7 +190,7 @@ project "Engine"
 		{
 			"{COPYFILE} %[%{!wks.location}../source/engine/renderer/shaders/**.hlsl] %[%{!cfg.targetdir}]",
 			"{COPYFILE} %[%{!wks.location}../source/externals/PixEvents/bin/**.dll] %[%{!cfg.targetdir}]",
-			"{COPYFILE} %[%{!wks.location}../source/externals/AssetSuite/bin/assetsuite_d.dll] %[%{!cfg.targetdir}]",
+			"{COPYFILE} %[%{!wks.location}../source/externals/AssetSuite/bin/assetsuite_r.dll] %[%{!cfg.targetdir}]", -- AssetSuite 2.0 passes no STL types, so the optimized DLL works with the Debug runtime
 			"{COPYDIR} %[%{!wks.location}../bin/Debug/assets] %[%{!cfg.targetdir}/assets]"
 		}
 		buildoutputs
@@ -201,7 +201,7 @@ project "Engine"
 		links
 		{
 			"WinPixEventRuntime.lib",
-			"assetsuite_d.lib"
+			"assetsuite_r.lib"
 		}
 	filter "configurations:PreRelease"
 		defines "NDEBUG"
