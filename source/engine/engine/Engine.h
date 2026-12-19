@@ -6,7 +6,7 @@
 #include <map>
 #include "../asset/Handle.h"
 
-namespace AssetSuite { class Manager; }
+#include "../../externals/AssetSuite/inc/AssetSuite/AssetSuiteHandles.h"
 
 #include "states/IEngineState.h"
 #include "Coordinator.h"
@@ -100,7 +100,9 @@ public:
 	const std::string& GetLibraryInsertionError() const { return libraryInsertionError; }
 private:
 	// Handle scene XML processing
-	bool PrepareObjectResources(AssetSuite::Manager& manager, const GameObjectData& object, HMesh& mesh, HTexture& texture);
+	// meshLibrary is the decoded model library; it may be null when every mesh
+	// the object needs is already loaded.
+	bool PrepareObjectResources(AssetSuite::ContextHandle context, AssetSuite::MeshHandle meshLibrary, const GameObjectData& object, HMesh& mesh, HTexture& texture);
 	Entity CreateSceneObject(const GameObjectData& object, HMesh mesh, HTexture texture);
 	void AddLibraryAsset(const std::string& meshName, const std::string& textureName);
 	void DuplicateObject(Entity entity);

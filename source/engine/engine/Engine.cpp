@@ -13,7 +13,7 @@
 #include "input/RawInput.h"
 #include "input/ImGuiHandler.h"
 #include "input/CursorInput.h"
-#include "../../externals/AssetSuite/inc/AssetSuite.h"
+#include "../../externals/AssetSuite/inc/AssetSuite/AssetSuite.h"
 #include "IGame.h"
 #include "RawInputService.h"
 #include "SceneService.h"
@@ -71,6 +71,97 @@ std::vector<float> NormalizeNormalStream(const std::vector<float>& rawNormals, U
 	}
 
 	return normalizedNormals;
+}
+
+namespace
+{
+	// Owns an AssetSuite context and, optionally, the decoded model library.
+	struct AssetSuiteSession
+	{
+		AssetSuite::ContextHandle context = nullptr;
+		AssetSuite::MeshHandle meshLibrary = nullptr;
+
+		AssetSuiteSession()
+		{
+			if (AssetSuite::CreateContext(nullptr, &context) != AssetSuite::Result::Success)
+				context = nullptr;
+		}
+
+		~AssetSuiteSession()
+		{
+			if (meshLibrary)
+				AssetSuite::ReleaseMesh(context, &meshLibrary);
+			if (context)
+				AssetSuite::DestroyContext(&context);
+		}
+
+		AssetSuiteSession(const AssetSuiteSession&) = delete;
+		AssetSuiteSession& operator=(const AssetSuiteSession&) = delete;
+
+		bool LoadMeshLibrary(const std::filesystem::path& path)
+		{
+			return context &&
+				AssetSuite::DecodeMeshFromFile(context, path.string().c_str(), &meshLibrary) == AssetSuite::Result::Success;
+		}
+	};
+
+	// Decodes an image file and copies it as tightly packed RGB8, top row first.
+	bool LoadRgb8Image(AssetSuite::ContextHandle context, const std::filesystem::path& path,
+		std::vector<uint8_t>& pixels, UINT& width, UINT& height)
+	{
+		if (!context)
+			return false;
+		AssetSuite::ImageHandle image = nullptr;
+		if (AssetSuite::DecodeImageFromFile(context, path.string().c_str(), &image) != AssetSuite::Result::Success)
+			return false;
+
+		AssetSuite::ImageDesc desc{};
+		uint64_t requiredSize = 0;
+		bool loaded = AssetSuite::GetImageDesc(context, image, &desc) == AssetSuite::Result::Success &&
+			desc.width && desc.height &&
+			AssetSuite::CopyImagePixels(context, image, AssetSuite::PixelFormat::RGB8, nullptr, 0, &requiredSize) ==
+				AssetSuite::Result::ErrorOutputBufferTooSmall;
+		if (loaded)
+		{
+			pixels.resize(static_cast<size_t>(requiredSize));
+			loaded = AssetSuite::CopyImagePixels(context, image, AssetSuite::PixelFormat::RGB8,
+				pixels.data(), requiredSize, nullptr) == AssetSuite::Result::Success;
+		}
+		AssetSuite::ReleaseImage(context, &image);
+		if (!loaded)
+			return false;
+		width = desc.width;
+		height = desc.height;
+		return true;
+	}
+
+	// Copies one attribute of one submesh as floats (3 per position/normal, 2 per UV).
+	bool CopySubmeshAttribute(AssetSuite::ContextHandle context, AssetSuite::MeshHandle mesh, uint32_t submesh,
+		AssetSuite::MeshAttributeFlags attribute, std::vector<float>& values)
+	{
+		uint64_t requiredSize = 0;
+		if (AssetSuite::CopyMeshVertices(context, mesh, submesh, attribute, nullptr, 0, &requiredSize) !=
+			AssetSuite::Result::ErrorOutputBufferTooSmall)
+			return false;
+		values.resize(static_cast<size_t>(requiredSize / sizeof(float)));
+		return AssetSuite::CopyMeshVertices(context, mesh, submesh, attribute, values.data(), requiredSize, nullptr) ==
+			AssetSuite::Result::Success;
+	}
+
+	// Expands xyz positions to xyzw with w = 1, the layout the position buffer uses.
+	std::vector<float> ExpandPositionStream(const std::vector<float>& positions)
+	{
+		std::vector<float> expanded;
+		expanded.reserve(positions.size() / 3 * 4);
+		for (size_t i = 0; i + 2 < positions.size(); i += 3)
+		{
+			expanded.push_back(positions[i + 0]);
+			expanded.push_back(positions[i + 1]);
+			expanded.push_back(positions[i + 2]);
+			expanded.push_back(1.0f);
+		}
+		return expanded;
+	}
 }
 
 Engine::Engine()
@@ -141,35 +232,39 @@ bool Engine::SetLibraryTexture(const std::string& meshName, const std::string& t
 	return true;
 }
 
-bool Engine::PrepareObjectResources(AssetSuite::Manager& manager, const GameObjectData& object, HMesh& mesh, HTexture& texture)
+bool Engine::PrepareObjectResources(AssetSuite::ContextHandle context, AssetSuite::MeshHandle meshLibrary, const GameObjectData& object, HMesh& mesh, HTexture& texture)
 {
 	const auto cachedMesh = loadedMeshes.find(object.meshName);
 	if (cachedMesh != loadedMeshes.end())
 		mesh = cachedMesh->second;
 	else
 	{
+		// AssetSuite 2.0 copies three floats per position and normal. Normals get
+		// w = 0 from NormalizeNormalStream and positions get w = 1 below.
 		std::vector<float> positions, texcoords, normals;
-		AssetSuite::MeshDescriptor positionsDesc{}, texcoordsDesc{}, normalsDesc{};
-		if (manager.MeshGet(object.meshName.c_str(), AssetSuite::MeshOutputFormat::POSITION, positions, positionsDesc) != AssetSuite::ErrorCode::OK ||
-			manager.MeshGet(object.meshName.c_str(), AssetSuite::MeshOutputFormat::TEXCOORD, texcoords, texcoordsDesc) != AssetSuite::ErrorCode::OK ||
-			manager.MeshGet(object.meshName.c_str(), AssetSuite::MeshOutputFormat::NORMAL, normals, normalsDesc) != AssetSuite::ErrorCode::OK ||
-			positions.empty() || texcoords.empty() || normals.empty() || positionsDesc.numOfVertices == 0 ||
-			positionsDesc.numOfVertices != texcoordsDesc.numOfVertices || positionsDesc.numOfVertices != normalsDesc.numOfVertices)
+		uint32_t submesh = 0;
+		if (!context || !meshLibrary ||
+			AssetSuite::FindMeshSubmesh(context, meshLibrary, object.meshName.c_str(), &submesh) != AssetSuite::Result::Success ||
+			!CopySubmeshAttribute(context, meshLibrary, submesh, AssetSuite::MeshAttributeFlags::Position, positions) ||
+			!CopySubmeshAttribute(context, meshLibrary, submesh, AssetSuite::MeshAttributeFlags::TexCoord, texcoords) ||
+			!CopySubmeshAttribute(context, meshLibrary, submesh, AssetSuite::MeshAttributeFlags::Normal, normals) ||
+			positions.empty() || texcoords.empty() || normals.empty())
 		{
 			libraryInsertionError = "Cannot load mesh '" + object.meshName + "': positions, UVs and normals are required.";
 			return false;
 		}
-		const UINT vertexCount = positionsDesc.numOfVertices * 3;
-		if (positions.size() < static_cast<size_t>(vertexCount) * 4 ||
-			texcoords.size() < static_cast<size_t>(vertexCount) * 2 || normals.size() < static_cast<size_t>(vertexCount) * 3 ||
-			normals.size() % vertexCount != 0)
+		const UINT vertexCount = static_cast<UINT>(positions.size() / 3);
+		const UINT triangleCount = vertexCount / 3;
+		if (positions.size() != static_cast<size_t>(vertexCount) * 3 || vertexCount % 3 != 0 ||
+			texcoords.size() != static_cast<size_t>(vertexCount) * 2 || normals.size() != static_cast<size_t>(vertexCount) * 3)
 		{
 			libraryInsertionError = "Mesh streams are incomplete: " + object.meshName;
 			return false;
 		}
+		auto positions4 = ExpandPositionStream(positions);
 		auto normalized = NormalizeNormalStream(normals, vertexCount);
-		const auto position = renderContext.CreateVertexBuffer(VertexBufferCreateDesc{ vertexCount, 4, ("POSITION_" + object.meshName).c_str() }, positions.data());
-		const auto color = renderContext.GenerateColors(positions.data(), positions.size(), positionsDesc.numOfVertices, object.meshName.c_str());
+		const auto position = renderContext.CreateVertexBuffer(VertexBufferCreateDesc{ vertexCount, 4, ("POSITION_" + object.meshName).c_str() }, positions4.data());
+		const auto color = renderContext.GenerateColors(positions4.data(), positions4.size(), triangleCount, object.meshName.c_str());
 		const auto uv = renderContext.CreateVertexBuffer(VertexBufferCreateDesc{ vertexCount, 2, ("TEXCOORD_" + object.meshName).c_str() }, texcoords.data());
 		const auto normal = renderContext.CreateVertexBuffer(VertexBufferCreateDesc{ vertexCount, 4, ("NORMAL_" + object.meshName).c_str() }, normalized.data());
 		mesh = renderContext.CreateMesh(position, color, uv, normal, object.meshName.c_str());
@@ -182,19 +277,17 @@ bool Engine::PrepareObjectResources(AssetSuite::Manager& manager, const GameObje
 	else
 	{
 		std::vector<uint8_t> pixels;
-		AssetSuite::ImageDescriptor image{};
+		UINT width = 0, height = 0;
 		const auto path = modelLibraryPath.parent_path() / object.textureName;
-		if (manager.ImageLoadAndDecode(path.string().c_str()) != AssetSuite::ErrorCode::OK ||
-			manager.ImageGet(AssetSuite::OutputFormat::RGB8, pixels, image) != AssetSuite::ErrorCode::OK ||
-			!image.width || !image.height || pixels.size() < static_cast<size_t>(image.width) * image.height * 3)
+		if (!LoadRgb8Image(context, path, pixels, width, height))
 		{
 			libraryInsertionError = "Cannot load texture: " + object.textureName;
 			return false;
 		}
 		const std::string resourceName = "TEX_" + std::to_string(loadedTextures.size());
 		TextureCreateDesc desc;
-		desc.width = image.width;
-		desc.height = image.height;
+		desc.width = width;
+		desc.height = height;
 		desc.format = DXGI_FORMAT_R8G8B8A8_TYPELESS;
 		desc.srvFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 #if ENABLE_COLOR_PIPELINE_DEBUG
@@ -310,16 +403,15 @@ void Engine::AddLibraryAsset(const std::string& meshName, const std::string& tex
 	for (unsigned int suffix = 1; names.count(name); ++suffix)
 		name = baseName + "_" + std::to_string(suffix);
 	GameObjectData object{ name, meshName, textureName, {0, 0, 0}, {0, 0, 0}, {1, 1, 1} };
-	AssetSuite::Manager manager;
-	if (!loadedMeshes.count(meshName) &&
-		manager.MeshLoadAndDecode(modelLibraryPath.string().c_str(), AssetSuite::MeshDecoders::WAVEFRONT) != AssetSuite::ErrorCode::OK)
+	AssetSuiteSession assets;
+	if (!loadedMeshes.count(meshName) && !assets.LoadMeshLibrary(modelLibraryPath))
 	{
 		libraryInsertionError = "Cannot open the model library.";
 		return;
 	}
 	HMesh mesh;
 	HTexture texture;
-	if (!PrepareObjectResources(manager, object, mesh, texture))
+	if (!PrepareObjectResources(assets.context, assets.meshLibrary, object, mesh, texture))
 		return;
 	renderContext.SetSelectedObjectId(CreateSceneObject(object, mesh, texture));
 }
@@ -371,8 +463,9 @@ void Engine::LoadAssets(GameObjects gameObjects, Cameras cameras, Sunlights sunl
 			libraryTextureAssignments[name] = *found->second.begin();
 	}
 
-	AssetSuite::Manager assetManager;
-	assetManager.MeshLoadAndDecode(currentPath.string().c_str(), AssetSuite::MeshDecoders::WAVEFRONT);
+	// A missing or unreadable library is reported per object by PrepareObjectResources.
+	AssetSuiteSession assets;
+	assets.LoadMeshLibrary(currentPath);
 
 	const auto aspectRatio = static_cast<float>(windowContext.GetWidth()) / static_cast<float>(windowContext.GetHeight());
 
@@ -479,7 +572,7 @@ void Engine::LoadAssets(GameObjects gameObjects, Cameras cameras, Sunlights sunl
 	{
 		HMesh mesh;
 		HTexture texture;
-		if (PrepareObjectResources(assetManager, gameObject, mesh, texture))
+		if (PrepareObjectResources(assets.context, assets.meshLibrary, gameObject, mesh, texture))
 			CreateSceneObject(gameObject, mesh, texture);
 	}
 	EngineServices services
@@ -764,16 +857,18 @@ void Engine::LoadSceneAssets(std::string sceneName)
 void Engine::LoadEngineAssets()
 {
 	auto path = std::filesystem::current_path() / "assets" / "engine" / "bitmap_font_minogram.bmp";
-	AssetSuite::Manager assetManager;
-	assetManager.ImageLoadAndDecode(path.string().c_str());
-
+	AssetSuiteSession assets;
 	std::vector<uint8_t> imageOutput;
-	AssetSuite::ImageDescriptor imageDescriptor{};
-	assetManager.ImageGet(AssetSuite::OutputFormat::RGB8, imageOutput, imageDescriptor);
+	UINT width = 0, height = 0;
+	if (!LoadRgb8Image(assets.context, path, imageOutput, width, height))
+	{
+		OutputDebugStringA(("Cannot load engine asset: " + path.string() + "\n").c_str());
+		return;
+	}
 
 	TextureCreateDesc textureDesc;
-	textureDesc.width = imageDescriptor.width;
-	textureDesc.height = imageDescriptor.height;
+	textureDesc.width = width;
+	textureDesc.height = height;
 	textureDesc.format = DXGI_FORMAT_R8G8B8A8_TYPELESS;
 	textureDesc.srvFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 #if ENABLE_COLOR_PIPELINE_DEBUG
