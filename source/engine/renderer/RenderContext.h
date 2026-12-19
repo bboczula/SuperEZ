@@ -122,6 +122,10 @@ public:
 	// --- Key Functionality ---
 	HTexture CreateTexture(const TextureCreateDesc& desc, BYTE* data);
 	HVertexBuffer CreateVertexBuffer(const VertexBufferCreateDesc& desc, FLOAT* meshData);
+	// Vertex buffers live in GPU memory and are filled through a staging buffer.
+	// Copies are batched; this submits them and waits. Call it before drawing
+	// newly created buffers. releaseStaging frees the staging memory too.
+	void FlushUploads(bool releaseStaging = false);
 	// -------------------------
 	RenderContext();
 	const EditorViewport& GetEditorViewport() const { return editorViewport; }
@@ -263,6 +267,14 @@ private:
 	std::vector<RenderItem> renderItems;
 private:
 	HBuffer CreateConstantBufferInternal(UINT bufferSizeInBytes);
+	void StageBufferUpload(ID3D12Resource* destination, const void* data, UINT64 size);
+	static constexpr UINT64 StagingBufferSize = 256ull * 1024 * 1024;
+	ID3D12Resource* stagingBuffer = nullptr;
+	UINT8* stagingData = nullptr;
+	UINT64 stagingCapacity = 0;
+	UINT64 stagingOffset = 0;
+	HCommandList uploadCommandList;
+	bool uploadPending = false;
 private:
 	DescriptorHeap rtvHeap;
 	EditorViewport editorViewport;

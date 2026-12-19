@@ -6,6 +6,7 @@
 #include "../../externals/d3dx12/d3dx12.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <dxgidebug.h>
 #include <d3d12.h>
 
@@ -184,13 +185,23 @@ void DeviceContext::LogAdapterInfo(IDXGIAdapter* adapter)
 
 void DeviceContext::EnableDebugLayer()
 {
+#if defined(DEBUG)
 	ID3D12Debug* debugInterface_0;
 	ExitIfFailed(D3D12GetDebugInterface(IID_PPV_ARGS(&debugInterface_0)));
 	debugInterface_0->EnableDebugLayer();
 
-	ID3D12Debug1* debugInterface_1;
-	ExitIfFailed(debugInterface_0->QueryInterface(IID_PPV_ARGS(&debugInterface_1)));
-	debugInterface_1->SetEnableGPUBasedValidation(true);
+	// GPU-based validation made every draw cost ~70 us on the CPU (San Miguel,
+	// 2,200 objects: 350 ms frames). Opt in with SUPEREZ_GPU_VALIDATION=1.
+	char value[8] = {};
+	size_t length = 0;
+	if (getenv_s(&length, value, "SUPEREZ_GPU_VALIDATION") == 0 && length > 0 && value[0] == '1')
+	{
+		ID3D12Debug1* debugInterface_1;
+		ExitIfFailed(debugInterface_0->QueryInterface(IID_PPV_ARGS(&debugInterface_1)));
+		debugInterface_1->SetEnableGPUBasedValidation(true);
+		OutputDebugString(L"D3D12 GPU-based validation enabled\n");
+	}
+#endif
 }
 
 void DeviceContext::Signal()
@@ -237,7 +248,9 @@ void DeviceContext::CreateGpuResource(D3D12_HEAP_FLAGS heapFlags, const D3D12_RE
 
 	auto requiresNullClearValue = [](bool isBuffer, bool isRenderTarget, bool isDepthStencil)
 		{
-			return !isBuffer && !isRenderTarget && !isDepthStencil;
+			// Only render targets and depth buffers take an optimized clear value;
+			// passing one for a buffer makes resource creation fail.
+			return isBuffer || (!isRenderTarget && !isDepthStencil);
 		};
 
 	D3D12_CLEAR_VALUE* clearValue = nullptr;

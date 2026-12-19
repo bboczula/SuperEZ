@@ -29,8 +29,11 @@ public:
 
 	std::string GetStartupSceneName() const override
 	{
-		return "slider_1"; // corresponds to assets/chess/chess.xml in your scheme
+		return startupScene;
 	}
+
+	// Name of a scene folder under assets/, e.g. "chess" for assets/chess/chess.xml
+	std::string startupScene = "slider_1";
 };
 
 int main(int argc, char *argv[])
@@ -39,6 +42,11 @@ int main(int argc, char *argv[])
 	engine.CreateRenderResources();
 
 	SceneViewer app;
+	// SceneViewer.exe <sceneName> opens assets/<sceneName>/<sceneName>.xml
+	if (argc > 1 && argv[1][0] != '\0')
+	{
+		app.startupScene = argv[1];
+	}
 	engine.Run(app);
 	return 0;
 }

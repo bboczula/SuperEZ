@@ -12,6 +12,9 @@
 #include "passes/ShadowMapPass.h"
 #include "passes/UserInterfacePass.h"
 
+#include <cstdlib>
+#include <tracy/Tracy.hpp>
+
 RenderGraph::RenderGraph(const EngineAssets& engineAssets)
 	: engineAssets(engineAssets)
 {
@@ -61,6 +64,11 @@ void RenderGraph::Execute()
 {
 	for (RenderPass* renderPass : renderPasses)
 	{
+		// One profiler zone per pass, named after it (pass names are ASCII).
+		char passName[64];
+		size_t converted = 0;
+		wcstombs_s(&converted, passName, renderPass->GetName(), _TRUNCATE);
+		ZoneTransientN(passZone, passName, true);
 		renderPass->Update();
 		renderPass->PreExecute();
 		renderPass->Execute();

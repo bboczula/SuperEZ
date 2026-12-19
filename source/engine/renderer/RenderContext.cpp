@@ -70,6 +70,9 @@ void RenderContext::CreateDescriptorHeap(DeviceContext* deviceContext)
 
 void RenderContext::UnloadAssets()
 {
+	// Pending copies may target buffers deleted below
+	FlushUploads(true);
+
 	//for(int i = 0; i < meshes.size(); i++)
 	//{
 	//	delete meshes[i];
@@ -459,15 +462,16 @@ HVertexBuffer RenderContext::CreateVertexBuffer(const VertexBufferCreateDesc& de
 	// Each vertex is: 4xFLOAT for position + 4xFLOAT for color
 	const UINT vbSizeInBytes = desc.numOfVertices * desc.numOfFloatsPerVertex * sizeof(float);
 
-	// Note: using upload heaps to transfer static data like vert buffers is not 
-	// recommended. Every time the GPU needs it, the upload heap will be marshalled 
-	// over. Please read up on Default Heap usage. An upload heap is used here for 
-	// code simplicity and because there are very few verts to actually transfer.
+	// The buffer lives in GPU memory (default heap). Upload heaps are read over
+	// PCIe on every draw, which made large scenes GPU bound. The data goes
+	// through a staging buffer; FlushUploads submits the copies. Buffers start
+	// in COMMON and are promoted to COPY_DEST and then to a vertex buffer
+	// state implicitly, so no barriers are needed.
 	auto resourceDesc = CD3DX12_RESOURCE_DESC::Buffer(vbSizeInBytes);
 	const D3D12_RESOURCE_STATES initResourceState = D3D12_RESOURCE_STATE_COMMON;
 	ID3D12Resource* vertexBuffer;
 	D3D12_HEAP_FLAGS heapFlags = D3D12_HEAP_FLAG_NONE;
-	deviceContext.CreateUploadResource(heapFlags, &resourceDesc, initResourceState, IID_PPV_ARGS(& vertexBuffer));
+	deviceContext.CreateGpuResource(heapFlags, &resourceDesc, initResourceState, IID_PPV_ARGS(&vertexBuffer));
 
 	CHAR tempName[64];
 	snprintf(tempName, sizeof(tempName), "VB_%s", desc.name);
@@ -480,13 +484,23 @@ HVertexBuffer RenderContext::CreateVertexBuffer(const VertexBufferCreateDesc& de
 	Vector3 localMax(-FLT_MAX, -FLT_MAX, -FLT_MAX);
 	if (meshData != nullptr && desc.numOfFloatsPerVertex >= 3)
 	{
+		// Plain floats instead of Vector3::Min/Max: this runs per vertex and the
+		// Editor build is unoptimized.
+		float minX = FLT_MAX, minY = FLT_MAX, minZ = FLT_MAX;
+		float maxX = -FLT_MAX, maxY = -FLT_MAX, maxZ = -FLT_MAX;
+		const FLOAT* vertex = meshData;
 		for (UINT vertexIndex = 0; vertexIndex < desc.numOfVertices; ++vertexIndex)
 		{
-			const UINT offset = vertexIndex * desc.numOfFloatsPerVertex;
-			const Vector3 position(meshData[offset + 0], meshData[offset + 1], meshData[offset + 2]);
-			localMin = Vector3::Min(localMin, position);
-			localMax = Vector3::Max(localMax, position);
+			minX = vertex[0] < minX ? vertex[0] : minX;
+			minY = vertex[1] < minY ? vertex[1] : minY;
+			minZ = vertex[2] < minZ ? vertex[2] : minZ;
+			maxX = vertex[0] > maxX ? vertex[0] : maxX;
+			maxY = vertex[1] > maxY ? vertex[1] : maxY;
+			maxZ = vertex[2] > maxZ ? vertex[2] : maxZ;
+			vertex += desc.numOfFloatsPerVertex;
 		}
+		localMin = Vector3(minX, minY, minZ);
+		localMax = Vector3(maxX, maxY, maxZ);
 	}
 	else
 	{
@@ -496,17 +510,68 @@ HVertexBuffer RenderContext::CreateVertexBuffer(const VertexBufferCreateDesc& de
 
 	vertexBuffers.push_back(new VertexBuffer(vertexBuffer, vbSizeInBytes, desc.numOfVertices, tempName, localMin, localMax));
 	
-	// Copy the triangle data to the vertex buffer.
-	UINT8* pVertexDataBegin;
-	CD3DX12_RANGE readRange(0, 0);        // We do not intend to read from this resource on the CPU.
-	
 	const auto index = vertexBuffers.size() - 1;
-	auto vb = vertexBuffers[index]->GetResource();
-	ExitIfFailed(vb->Map(0, &readRange, reinterpret_cast<void**>(&pVertexDataBegin)));
-	memcpy(pVertexDataBegin, meshData, vbSizeInBytes);
-	vb->Unmap(0, nullptr);
+	StageBufferUpload(vertexBuffer, meshData, vbSizeInBytes);
 
 	return HVertexBuffer(index);
+}
+
+void RenderContext::StageBufferUpload(ID3D12Resource* destination, const void* data, UINT64 size)
+{
+	if (size == 0)
+	{
+		return;
+	}
+
+	// Copies may start at any offset; 256 keeps them friendly to every driver.
+	const UINT64 alignedSize = (size + 255) & ~UINT64(255);
+	if (stagingOffset + alignedSize > stagingCapacity)
+	{
+		FlushUploads(alignedSize > stagingCapacity);
+	}
+	if (!stagingBuffer)
+	{
+		stagingCapacity = (std::max)(StagingBufferSize, alignedSize);
+		auto stagingDesc = CD3DX12_RESOURCE_DESC::Buffer(stagingCapacity);
+		deviceContext.CreateUploadResource(D3D12_HEAP_FLAG_NONE, &stagingDesc, D3D12_RESOURCE_STATE_GENERIC_READ, IID_PPV_ARGS(&stagingBuffer));
+		stagingBuffer->SetName(L"VertexStagingBuffer");
+		CD3DX12_RANGE readRange(0, 0); // never read on the CPU
+		ExitIfFailed(stagingBuffer->Map(0, &readRange, reinterpret_cast<void**>(&stagingData)));
+	}
+	if (!uploadPending)
+	{
+		if (!uploadCommandList.IsValid())
+		{
+			uploadCommandList = CreateCommandList();
+		}
+		ResetCommandList(uploadCommandList);
+		uploadPending = true;
+	}
+
+	memcpy(stagingData + stagingOffset, data, static_cast<size_t>(size));
+	commandLists[uploadCommandList.Index()]->GetCommandList()->CopyBufferRegion(destination, 0, stagingBuffer, stagingOffset, size);
+	stagingOffset += alignedSize;
+}
+
+void RenderContext::FlushUploads(bool releaseStaging)
+{
+	if (uploadPending)
+	{
+		ZoneScoped;
+		CloseCommandList(uploadCommandList);
+		ExecuteCommandList(uploadCommandList);
+		deviceContext.Flush();
+		uploadPending = false;
+	}
+	stagingOffset = 0;
+	if (releaseStaging && stagingBuffer)
+	{
+		stagingBuffer->Unmap(0, nullptr);
+		stagingBuffer->Release();
+		stagingBuffer = nullptr;
+		stagingData = nullptr;
+		stagingCapacity = 0;
+	}
 }
 
 HVertexBuffer RenderContext::GenerateColors(float* data, size_t size, UINT numOfTriangles, const CHAR* name)
@@ -545,7 +610,7 @@ HVertexBuffer RenderContext::GenerateColors(float* data, size_t size, UINT numOf
 #define COLOR_24 218.0f / 255.0f, 75.0f / 255.0f, 73.0f / 255.0f, 1.0f
 
 	// We need a buffer of the same size as the original mesh
-	float* meshPositionAndColor = new float[size];
+	std::vector<float> meshPositionAndColor(size);
 	float color[] = { COLOR_1, COLOR_2, COLOR_3,
 		COLOR_4, COLOR_5, COLOR_6,
 		COLOR_7, COLOR_8, COLOR_9,
@@ -557,13 +622,12 @@ HVertexBuffer RenderContext::GenerateColors(float* data, size_t size, UINT numOf
 	};
 	// Currently we handle seven colors, each color has 12 "elements" (three positions of four floats)
 	size_t colorOffset = (meshes.size() % 8) * 12;
-	for (int i = 0; i < size; i += 4)
+	// Every vertex of a triangle gets one of the three shades of the mesh color
+	float* destination = meshPositionAndColor.data();
+	for (size_t i = 0; i < size; i += 4)
 	{
-		// This loop copies vertices (not triangles) and adds color to them
-		// We don't need to copy the position, we just need to add the color
-		//memcpy(&meshPositionAndColor[i * 2], &data[i], 4 * sizeof(FLOAT));
-		const unsigned int colorIndex = (i / 12) % 3;
-		memcpy(&meshPositionAndColor[i], &color[(colorIndex * 4) + colorOffset], 4 * sizeof(FLOAT));
+		const size_t colorIndex = (i / 12) % 3;
+		memcpy(destination + i, &color[(colorIndex * 4) + colorOffset], 4 * sizeof(FLOAT));
 	}
 
 	CHAR tempName[64];
@@ -573,7 +637,7 @@ HVertexBuffer RenderContext::GenerateColors(float* data, size_t size, UINT numOf
 	desc.numOfVertices = numOfTriangles * 3;
 	desc.numOfFloatsPerVertex = 4;
 	desc.name = tempName;
-	HVertexBuffer vertexBuffer = CreateVertexBuffer(desc, meshPositionAndColor);
+	HVertexBuffer vertexBuffer = CreateVertexBuffer(desc, meshPositionAndColor.data());
 
 	return vertexBuffer;
 }
@@ -951,7 +1015,9 @@ HTexture RenderContext::CreateTexture(const TextureCreateDesc& desc, BYTE* data)
 	const bool isSrgb = desc.srgbSrvFormat == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB
 		|| desc.srvFormat == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
 
-	// Here is where I need to do the MIP loop
+	// Fill every mip into the upload buffer first, then copy all of them with
+	// a single command list. A command list per mip made texture creation
+	// dominate the load time of scenes with hundreds of textures.
 	for (int i = 0; i < desc.mipLevels; ++i)
 	{
 		auto width = layout[i].Footprint.Width;
@@ -977,26 +1043,28 @@ HTexture RenderContext::CreateTexture(const TextureCreateDesc& desc, BYTE* data)
 		}
 		}
 
+		{
 		ZoneScopedN("Upload mip");
 		UploadTextureToBuffer(pixels, width, height, bufferHandle, layout[i]);
-
-		auto uploadCommandList = CreateCommandList();
-
-		ResetCommandList(uploadCommandList);
-
-		TransitionTo(uploadCommandList, textureHandle, D3D12_RESOURCE_STATE_COPY_DEST);
-
-		CopyBufferToTexture(uploadCommandList, bufferHandle, textureHandle, layout[i], i);
-
-		TransitionTo(uploadCommandList, textureHandle, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-
-		CloseCommandList(uploadCommandList);
-
-		ExecuteCommandList(uploadCommandList);
+		}
 
 		previousPixels = std::move(pixels);
 		previousWidth = width;
 		previousHeight = height;
+	}
+
+	{
+		ZoneScopedN("Copy mips to texture");
+		auto uploadCommandList = CreateCommandList();
+		ResetCommandList(uploadCommandList);
+		TransitionTo(uploadCommandList, textureHandle, D3D12_RESOURCE_STATE_COPY_DEST);
+		for (int i = 0; i < desc.mipLevels; ++i)
+		{
+			CopyBufferToTexture(uploadCommandList, bufferHandle, textureHandle, layout[i], i);
+		}
+		TransitionTo(uploadCommandList, textureHandle, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+		CloseCommandList(uploadCommandList);
+		ExecuteCommandList(uploadCommandList);
 	}
 
 	Texture* texture = textures[textureHandle.Index()];

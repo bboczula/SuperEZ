@@ -59,16 +59,19 @@ std::vector<float> NormalizeNormalStream(const std::vector<float>& rawNormals, U
 	assert(sourceComponents * vertexCount == rawNormals.size() && "Unexpected normal stream size.");
 	assert(sourceComponents >= 3 && "Normal stream must contain at least xyz components.");
 
-	std::vector<float> normalizedNormals;
-	normalizedNormals.reserve(static_cast<size_t>(vertexCount) * 4);
-
+	// Plain pointer loops: the Editor build is unoptimized and scenes can have
+	// tens of millions of vertices.
+	std::vector<float> normalizedNormals(static_cast<size_t>(vertexCount) * 4);
+	const float* source = rawNormals.data();
+	float* destination = normalizedNormals.data();
 	for (UINT vertexIndex = 0; vertexIndex < vertexCount; ++vertexIndex)
 	{
-		const size_t sourceIndex = static_cast<size_t>(vertexIndex) * sourceComponents;
-		normalizedNormals.push_back(rawNormals[sourceIndex + 0]);
-		normalizedNormals.push_back(rawNormals[sourceIndex + 1]);
-		normalizedNormals.push_back(rawNormals[sourceIndex + 2]);
-		normalizedNormals.push_back(sourceComponents >= 4 ? rawNormals[sourceIndex + 3] : 0.0f);
+		destination[0] = source[0];
+		destination[1] = source[1];
+		destination[2] = source[2];
+		destination[3] = sourceComponents >= 4 ? source[3] : 0.0f;
+		source += sourceComponents;
+		destination += 4;
 	}
 
 	return normalizedNormals;
@@ -212,14 +215,18 @@ namespace
 	// Expands xyz positions to xyzw with w = 1, the layout the position buffer uses.
 	std::vector<float> ExpandPositionStream(const std::vector<float>& positions)
 	{
-		std::vector<float> expanded;
-		expanded.reserve(positions.size() / 3 * 4);
-		for (size_t i = 0; i + 2 < positions.size(); i += 3)
+		const size_t vertexCount = positions.size() / 3;
+		std::vector<float> expanded(vertexCount * 4);
+		const float* source = positions.data();
+		float* destination = expanded.data();
+		for (size_t i = 0; i < vertexCount; ++i)
 		{
-			expanded.push_back(positions[i + 0]);
-			expanded.push_back(positions[i + 1]);
-			expanded.push_back(positions[i + 2]);
-			expanded.push_back(1.0f);
+			destination[0] = source[0];
+			destination[1] = source[1];
+			destination[2] = source[2];
+			destination[3] = 1.0f;
+			source += 3;
+			destination += 4;
 		}
 		return expanded;
 	}
@@ -492,6 +499,7 @@ void Engine::AddLibraryAsset(const std::string& meshName, const std::string& tex
 	HTexture texture;
 	if (!PrepareObjectResources(assets.context, assets.meshLibrary, object, mesh, texture))
 		return;
+	renderContext.FlushUploads(true);
 	renderContext.SetSelectedObjectId(CreateSceneObject(object, mesh, texture));
 }
 
@@ -645,6 +653,8 @@ void Engine::LoadAssets(GameObjects gameObjects, Cameras cameras, Sunlights sunl
 		if (PrepareObjectResources(assets.context, assets.meshLibrary, gameObject, mesh, texture))
 			CreateSceneObject(gameObject, mesh, texture);
 	}
+	// Send the batched vertex copies now and free the staging memory
+	renderContext.FlushUploads(true);
 	EngineServices services
 	{
 		.scene = sceneService,
@@ -823,6 +833,7 @@ Entity Engine::CreateEntity(RenderItem& renderItem)
 
 void Engine::SynchronizeRenderWorld()
 {
+	ZoneScoped;
 	// Rebuild the CPU snapshot while retaining storage and GPU resources.
 	auto& renderItems = renderContext.GetRenderItems();
 	renderItems.clear();
@@ -862,15 +873,24 @@ void Engine::SynchronizeRenderWorld()
 
 void Engine::Tick()
 {
+	ZoneScopedN("Frame");
 	if (rawInput.IsKeyDown(VK_ESCAPE))
 	{
 		OutputDebugString(L"Engine::Tick() - Escape key pressed\n");
 		GlobalCommandQueue::Push(EngineCommand{ EngineCommandType::Exit });
 	}
-	renderGraph.Execute();
-	deviceContext.Flush();
-	deviceContext.Present();
-	deviceContext.Flush();
+	// Vertex data created since the last frame must be on the GPU before drawing
+	renderContext.FlushUploads();
+	{
+		ZoneScopedN("Record and submit");
+		renderGraph.Execute();
+	}
+	{
+		ZoneScopedN("Wait for GPU and present");
+		deviceContext.Flush();
+		deviceContext.Present();
+		deviceContext.Flush();
+	}
 	FrameMark;
 }
 
