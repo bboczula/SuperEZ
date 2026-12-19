@@ -391,3 +391,7 @@ FodyWeavers.xsd
 
 # JetBrains Rider
 *.sln.iml
+
+# Tracy profiler captures
+tracy/
+*.tracy
