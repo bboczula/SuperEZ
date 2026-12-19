@@ -18,6 +18,7 @@
 #include <Windows.h>
 #include <d3dcompiler.h>
 #include "../../externals/SimpleMath/SimpleMath.h"
+#include <tracy/Tracy.hpp>
 #include "debugapi.h"
 #include "../Utils.h"
 
@@ -469,6 +470,7 @@ HInputLayout RenderContext::CreateInputLayout()
 
 HVertexBuffer RenderContext::CreateVertexBuffer(const VertexBufferCreateDesc& desc, FLOAT* meshData)
 {
+	ZoneScoped;
 	using DirectX::SimpleMath::Vector3;
 
 	OutputDebugString(L"CreateVertexBuffer\n");
@@ -528,6 +530,7 @@ HVertexBuffer RenderContext::CreateVertexBuffer(const VertexBufferCreateDesc& de
 
 HVertexBuffer RenderContext::GenerateColors(float* data, size_t size, UINT numOfTriangles, const CHAR* name)
 {
+	ZoneScoped;
 #define COLOR_1 153.0f / 255.0f, 202.0f / 255.0f, 34.0f / 255.0f, 1.0f
 #define COLOR_2 160.0f / 255.0f, 210.0f / 255.0f, 31.0f / 255.0f, 1.0f
 #define COLOR_3 173.0f / 255.0f, 223.0f / 255.0f, 44.0f / 255.0f, 1.0f
@@ -948,6 +951,7 @@ float RenderContext::GetSceneBoundsRadius() const
 
 HTexture RenderContext::CreateTexture(const TextureCreateDesc& desc, BYTE* data)
 {
+	ZoneScoped;
 	OutputDebugString(L"CreateTexture\n");
 
 	assert(desc.mipLevels > 0 && "Mip levels must be greater than 0");
@@ -972,6 +976,8 @@ HTexture RenderContext::CreateTexture(const TextureCreateDesc& desc, BYTE* data)
 		auto width = layout[i].Footprint.Width;
 		auto height = layout[i].Footprint.Height;
 		std::vector<UINT32> pixels(width * height);
+		{
+		ZoneScopedN("Prepare mip pixels");
 		if (data != nullptr)
 		{
 			if (i == 0)
@@ -988,7 +994,9 @@ HTexture RenderContext::CreateTexture(const TextureCreateDesc& desc, BYTE* data)
 			// Generate Texture For Upload
 			GenerateTextureForUpload(pixels, i);
 		}
+		}
 
+		ZoneScopedN("Upload mip");
 		UploadTextureToBuffer(pixels, width, height, bufferHandle, layout[i]);
 
 		auto uploadCommandList = CreateCommandList();

@@ -14,6 +14,7 @@
 #include "input/ImGuiHandler.h"
 #include "input/CursorInput.h"
 #include "../../externals/AssetSuite/inc/AssetSuite/AssetSuite.h"
+#include <tracy/Tracy.hpp>
 #include "IGame.h"
 #include "RawInputService.h"
 #include "SceneService.h"
@@ -100,8 +101,26 @@ namespace
 
 		bool LoadMeshLibrary(const std::filesystem::path& path)
 		{
-			return context &&
-				AssetSuite::DecodeMeshFromFile(context, path.string().c_str(), &meshLibrary) == AssetSuite::Result::Success;
+			ZoneScopedN("Load mesh library");
+			const std::string file = path.string();
+			ZoneText(file.c_str(), file.size());
+			if (!context)
+				return false;
+
+			// Read and decode separately so the profiler shows file IO and OBJ parsing apart.
+			AssetSuite::BlobHandle blob = nullptr;
+			{
+				ZoneScopedN("Read file");
+				if (AssetSuite::LoadFile(context, file.c_str(), &blob) != AssetSuite::Result::Success)
+					return false;
+			}
+			AssetSuite::Result result;
+			{
+				ZoneScopedN("AssetSuite DecodeMesh");
+				result = AssetSuite::DecodeMesh(context, blob, &meshLibrary);
+			}
+			AssetSuite::ReleaseBlob(context, &blob);
+			return result == AssetSuite::Result::Success;
 		}
 	};
 
@@ -109,10 +128,26 @@ namespace
 	bool LoadRgb8Image(AssetSuite::ContextHandle context, const std::filesystem::path& path,
 		std::vector<uint8_t>& pixels, UINT& width, UINT& height)
 	{
+		ZoneScopedN("Load image");
+		const std::string file = path.string();
+		ZoneText(file.c_str(), file.size());
 		if (!context)
 			return false;
+
+		AssetSuite::BlobHandle blob = nullptr;
+		{
+			ZoneScopedN("Read file");
+			if (AssetSuite::LoadFile(context, file.c_str(), &blob) != AssetSuite::Result::Success)
+				return false;
+		}
 		AssetSuite::ImageHandle image = nullptr;
-		if (AssetSuite::DecodeImageFromFile(context, path.string().c_str(), &image) != AssetSuite::Result::Success)
+		AssetSuite::Result decoded;
+		{
+			ZoneScopedN("AssetSuite DecodeImage");
+			decoded = AssetSuite::DecodeImage(context, blob, &image);
+		}
+		AssetSuite::ReleaseBlob(context, &blob);
+		if (decoded != AssetSuite::Result::Success)
 			return false;
 
 		AssetSuite::ImageDesc desc{};
@@ -123,6 +158,7 @@ namespace
 				AssetSuite::Result::ErrorOutputBufferTooSmall;
 		if (loaded)
 		{
+			ZoneScopedN("AssetSuite CopyImagePixels");
 			pixels.resize(static_cast<size_t>(requiredSize));
 			loaded = AssetSuite::CopyImagePixels(context, image, AssetSuite::PixelFormat::RGB8,
 				pixels.data(), requiredSize, nullptr) == AssetSuite::Result::Success;
@@ -239,16 +275,22 @@ bool Engine::PrepareObjectResources(AssetSuite::ContextHandle context, AssetSuit
 		mesh = cachedMesh->second;
 	else
 	{
+		ZoneScopedN("Load mesh");
+		ZoneText(object.meshName.c_str(), object.meshName.size());
 		// AssetSuite 2.0 copies three floats per position and normal. Normals get
 		// w = 0 from NormalizeNormalStream and positions get w = 1 below.
 		std::vector<float> positions, texcoords, normals;
 		uint32_t submesh = 0;
-		if (!context || !meshLibrary ||
-			AssetSuite::FindMeshSubmesh(context, meshLibrary, object.meshName.c_str(), &submesh) != AssetSuite::Result::Success ||
-			!CopySubmeshAttribute(context, meshLibrary, submesh, AssetSuite::MeshAttributeFlags::Position, positions) ||
-			!CopySubmeshAttribute(context, meshLibrary, submesh, AssetSuite::MeshAttributeFlags::TexCoord, texcoords) ||
-			!CopySubmeshAttribute(context, meshLibrary, submesh, AssetSuite::MeshAttributeFlags::Normal, normals) ||
-			positions.empty() || texcoords.empty() || normals.empty())
+		bool copied = false;
+		{
+			ZoneScopedN("AssetSuite CopyMeshVertices");
+			copied = context && meshLibrary &&
+				AssetSuite::FindMeshSubmesh(context, meshLibrary, object.meshName.c_str(), &submesh) == AssetSuite::Result::Success &&
+				CopySubmeshAttribute(context, meshLibrary, submesh, AssetSuite::MeshAttributeFlags::Position, positions) &&
+				CopySubmeshAttribute(context, meshLibrary, submesh, AssetSuite::MeshAttributeFlags::TexCoord, texcoords) &&
+				CopySubmeshAttribute(context, meshLibrary, submesh, AssetSuite::MeshAttributeFlags::Normal, normals);
+		}
+		if (!copied || positions.empty() || texcoords.empty() || normals.empty())
 		{
 			libraryInsertionError = "Cannot load mesh '" + object.meshName + "': positions, UVs and normals are required.";
 			return false;
@@ -261,13 +303,20 @@ bool Engine::PrepareObjectResources(AssetSuite::ContextHandle context, AssetSuit
 			libraryInsertionError = "Mesh streams are incomplete: " + object.meshName;
 			return false;
 		}
-		auto positions4 = ExpandPositionStream(positions);
-		auto normalized = NormalizeNormalStream(normals, vertexCount);
-		const auto position = renderContext.CreateVertexBuffer(VertexBufferCreateDesc{ vertexCount, 4, ("POSITION_" + object.meshName).c_str() }, positions4.data());
-		const auto color = renderContext.GenerateColors(positions4.data(), positions4.size(), triangleCount, object.meshName.c_str());
-		const auto uv = renderContext.CreateVertexBuffer(VertexBufferCreateDesc{ vertexCount, 2, ("TEXCOORD_" + object.meshName).c_str() }, texcoords.data());
-		const auto normal = renderContext.CreateVertexBuffer(VertexBufferCreateDesc{ vertexCount, 4, ("NORMAL_" + object.meshName).c_str() }, normalized.data());
-		mesh = renderContext.CreateMesh(position, color, uv, normal, object.meshName.c_str());
+		std::vector<float> positions4, normalized;
+		{
+			ZoneScopedN("Build vertex streams");
+			positions4 = ExpandPositionStream(positions);
+			normalized = NormalizeNormalStream(normals, vertexCount);
+		}
+		{
+			ZoneScopedN("Create GPU mesh");
+			const auto position = renderContext.CreateVertexBuffer(VertexBufferCreateDesc{ vertexCount, 4, ("POSITION_" + object.meshName).c_str() }, positions4.data());
+			const auto color = renderContext.GenerateColors(positions4.data(), positions4.size(), triangleCount, object.meshName.c_str());
+			const auto uv = renderContext.CreateVertexBuffer(VertexBufferCreateDesc{ vertexCount, 2, ("TEXCOORD_" + object.meshName).c_str() }, texcoords.data());
+			const auto normal = renderContext.CreateVertexBuffer(VertexBufferCreateDesc{ vertexCount, 4, ("NORMAL_" + object.meshName).c_str() }, normalized.data());
+			mesh = renderContext.CreateMesh(position, color, uv, normal, object.meshName.c_str());
+		}
 		loadedMeshes.emplace(object.meshName, mesh);
 	}
 
@@ -276,6 +325,8 @@ bool Engine::PrepareObjectResources(AssetSuite::ContextHandle context, AssetSuit
 		texture = cachedTexture->second;
 	else
 	{
+		ZoneScopedN("Load texture");
+		ZoneText(object.textureName.c_str(), object.textureName.size());
 		std::vector<uint8_t> pixels;
 		UINT width = 0, height = 0;
 		const auto path = modelLibraryPath.parent_path() / object.textureName;
@@ -297,7 +348,10 @@ bool Engine::PrepareObjectResources(AssetSuite::ContextHandle context, AssetSuit
 #endif
 		desc.name = resourceName.c_str();
 		desc.UseFullMipChain();
-		texture = renderContext.CreateTexture(desc, pixels.data());
+		{
+			ZoneScopedN("Create GPU texture");
+			texture = renderContext.CreateTexture(desc, pixels.data());
+		}
 		loadedTextures.emplace(object.textureName, texture);
 	}
 	return true;
@@ -418,6 +472,7 @@ void Engine::AddLibraryAsset(const std::string& meshName, const std::string& tex
 
 void Engine::LoadAssets(GameObjects gameObjects, Cameras cameras, Sunlights sunlights, std::filesystem::path currentPath)
 {
+	ZoneScopedN("Load scene objects");
 	++sceneGeneration;
 	duplicateError.clear();
 	modelLibraryPath = currentPath;
@@ -587,6 +642,7 @@ void Engine::LoadAssets(GameObjects gameObjects, Cameras cameras, Sunlights sunl
 
 void Engine::ProcessScene(GameObjects& gameObjects, Cameras& cameras, Sunlights& sunlights, SceneData& sceneData)
 {
+	ZoneScopedN("Parse scene XML");
 	sceneData.currentPath.append(sceneData.sceneName);
 	std::filesystem::path scenePath = sceneData.currentPath / (std::string(sceneData.sceneName) + ".xml");
 
@@ -800,6 +856,7 @@ void Engine::Tick()
 	deviceContext.Flush();
 	deviceContext.Present();
 	deviceContext.Flush();
+	FrameMark;
 }
 
 void Engine::Run(IGame& game)
@@ -841,6 +898,8 @@ void Engine::ProcessSingleFrame()
 
 void Engine::LoadSceneAssets(std::string sceneName)
 {
+	ZoneScopedN("Load scene");
+	ZoneText(sceneName.c_str(), sceneName.size());
 	currentSceneName = sceneName;
 	GameObjects gameObjects;
 	Cameras cameras;
@@ -856,6 +915,7 @@ void Engine::LoadSceneAssets(std::string sceneName)
 
 void Engine::LoadEngineAssets()
 {
+	ZoneScopedN("Load engine assets");
 	auto path = std::filesystem::current_path() / "assets" / "engine" / "bitmap_font_minogram.bmp";
 	AssetSuiteSession assets;
 	std::vector<uint8_t> imageOutput;

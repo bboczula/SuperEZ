@@ -127,7 +127,8 @@ project "Engine"
 		"source/externals/AssetSuite/inc",
 		"source/externals/imgui",
 		"source/externals/imgui/backends",
-		"source/externals/TinyXML2"
+		"source/externals/TinyXML2",
+		"source/externals/tracy/public"
 	}
 	libdirs
 	{
@@ -140,7 +141,8 @@ project "Engine"
 		"source/engine/**.cpp",
 		"source/engine/renderer/shaders/**.hlsl",
 		"source/externals/TinyXML2/tinyxml2.h",
-		"source/externals/TinyXML2/tinyxml2.cpp"
+		"source/externals/TinyXML2/tinyxml2.cpp",
+		"source/externals/tracy/public/TracyClient.cpp" -- Empty unless TRACY_ENABLE is defined
 	}
 	buildcommands
 	{
@@ -183,9 +185,10 @@ project "Engine"
 			"assetsuite_d.lib"
 		}
 	filter "configurations:Editor"
-		defines { "DEBUG", "IS_EDITOR" }
+		defines { "DEBUG", "IS_EDITOR", "TRACY_ENABLE" } -- Tracy profiling, Editor only
 		runtime "Debug"
 		symbols "on"
+		editandcontinue "Off" -- Tracy zones need __LINE__ as a constant, which /ZI breaks
 		buildcommands
 		{
 			"{COPYFILE} %[%{!wks.location}../source/engine/renderer/shaders/**.hlsl] %[%{!cfg.targetdir}]",
