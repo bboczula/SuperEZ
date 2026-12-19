@@ -21,6 +21,7 @@
 #include <tracy/Tracy.hpp>
 #include "debugapi.h"
 #include "../Utils.h"
+#include "MipGeneration.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -29,26 +30,6 @@
 
 extern WindowContext windowContext;
 extern DeviceContext deviceContext;
-
-namespace
-{
-	float SrgbToLinear(UINT channel)
-	{
-		const float srgb = static_cast<float>(channel) / 255.0f;
-		return srgb <= 0.04045f
-			? srgb / 12.92f
-			: std::pow((srgb + 0.055f) / 1.055f, 2.4f);
-	}
-
-	UINT LinearToSrgbByte(float linear)
-	{
-		linear = std::clamp(linear, 0.0f, 1.0f);
-		const float srgb = linear <= 0.0031308f
-			? linear * 12.92f
-			: 1.055f * std::pow(linear, 1.0f / 2.4f) - 0.055f;
-		return static_cast<UINT>(std::round(srgb * 255.0f));
-	}
-}
 
 RenderContext::RenderContext()
 {
@@ -1030,19 +1011,8 @@ HTexture RenderContext::CreateTexture(const TextureCreateDesc& desc, BYTE* data)
 
 void RenderContext::PrepareTextureForUpload(std::vector<UINT32>& pixels, unsigned int width, unsigned int height, BYTE* data)
 {
-	unsigned int index = 0;
-	for (UINT y = 0; y < height; ++y)
-	{
-		for (UINT x = 0; x < width; ++x)
-		{
-			//data[index++] = x % 3 ? 255 : 0; // Fill with some pattern
-			UINT r = data[index++];
-			UINT g = data[index++];
-			UINT b = data[index++];
-			UINT32 packed = (0xFF << 24) | (b << 16) | (g << 8) | r;
-			pixels[y * width + x] = packed;
-		}
-	}
+	pixels.resize(static_cast<size_t>(width) * height);
+	PackRgb8Mip(data, width * height, pixels.data());
 }
 
 void RenderContext::PrepareAndDonwsampleTexture(
@@ -1055,55 +1025,7 @@ void RenderContext::PrepareAndDonwsampleTexture(
 	bool isSrgb)
 {
 	dstPixels.resize(static_cast<size_t>(dstWidth) * dstHeight);
-
-	for (UINT y = 0; y < dstHeight; ++y)
-	{
-		for (UINT x = 0; x < dstWidth; ++x)
-		{
-			const UINT srcX0 = static_cast<UINT>((static_cast<UINT64>(x) * srcWidth) / dstWidth);
-			const UINT srcX1 = static_cast<UINT>((static_cast<UINT64>(x + 1) * srcWidth) / dstWidth);
-			const UINT srcY0 = static_cast<UINT>((static_cast<UINT64>(y) * srcHeight) / dstHeight);
-			const UINT srcY1 = static_cast<UINT>((static_cast<UINT64>(y + 1) * srcHeight) / dstHeight);
-
-			float r = 0.0f;
-			float g = 0.0f;
-			float b = 0.0f;
-			UINT a = 0;
-			UINT sampleCount = 0;
-
-			for (UINT srcY = srcY0; srcY < srcY1; ++srcY)
-			{
-				for (UINT srcX = srcX0; srcX < srcX1; ++srcX)
-				{
-					const UINT32 pixel = srcPixels[static_cast<size_t>(srcY) * srcWidth + srcX];
-
-					const UINT sourceR = (pixel >> 0) & 0xFF;
-					const UINT sourceG = (pixel >> 8) & 0xFF;
-					const UINT sourceB = (pixel >> 16) & 0xFF;
-					r += isSrgb ? SrgbToLinear(sourceR) : static_cast<float>(sourceR);
-					g += isSrgb ? SrgbToLinear(sourceG) : static_cast<float>(sourceG);
-					b += isSrgb ? SrgbToLinear(sourceB) : static_cast<float>(sourceB);
-					a += (pixel >> 24) & 0xFF;
-					++sampleCount;
-				}
-			}
-
-			r /= sampleCount;
-			g /= sampleCount;
-			b /= sampleCount;
-			a = (a + sampleCount / 2) / sampleCount;
-
-			const UINT outputR = isSrgb ? LinearToSrgbByte(r) : static_cast<UINT>(std::round(r));
-			const UINT outputG = isSrgb ? LinearToSrgbByte(g) : static_cast<UINT>(std::round(g));
-			const UINT outputB = isSrgb ? LinearToSrgbByte(b) : static_cast<UINT>(std::round(b));
-
-			dstPixels[static_cast<size_t>(y) * dstWidth + x] =
-				(a << 24) |
-				(outputB << 16) |
-				(outputG << 8) |
-				(outputR << 0);
-		}
-	}
+	DownsampleMip(srcPixels.data(), srcWidth, srcHeight, dstPixels.data(), dstWidth, dstHeight, isSrgb);
 }
 
 UINT RenderContext::CreateShaderResourceView(HTexture& textureHandle)

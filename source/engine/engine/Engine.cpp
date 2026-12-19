@@ -1,5 +1,5 @@
 #include "Engine.h"
-#include "../asset/MeshLibraryCatalog.h"
+#include <algorithm>
 #include <fstream>
 #include <set>
 
@@ -182,6 +182,31 @@ namespace
 		values.resize(static_cast<size_t>(requiredSize / sizeof(float)));
 		return AssetSuite::CopyMeshVertices(context, mesh, submesh, attribute, values.data(), requiredSize, nullptr) ==
 			AssetSuite::Result::Success;
+	}
+
+	// Names of the decoded library's submeshes (OBJ "g" groups with triangles),
+	// sorted and without duplicates, for the asset library window.
+	std::vector<std::string> ListSubmeshNames(AssetSuite::ContextHandle context, AssetSuite::MeshHandle mesh)
+	{
+		ZoneScoped;
+		std::vector<std::string> names;
+		AssetSuite::MeshDesc desc{};
+		if (!context || !mesh || AssetSuite::GetMeshDesc(context, mesh, &desc) != AssetSuite::Result::Success)
+			return names;
+		std::vector<char> buffer;
+		for (uint32_t index = 0; index < desc.submeshCount; ++index)
+		{
+			uint64_t size = 0;
+			if (AssetSuite::GetMeshSubmeshName(context, mesh, index, nullptr, 0, &size) != AssetSuite::Result::ErrorOutputBufferTooSmall)
+				continue;
+			buffer.resize(static_cast<size_t>(size));
+			if (AssetSuite::GetMeshSubmeshName(context, mesh, index, buffer.data(), size, nullptr) == AssetSuite::Result::Success &&
+				buffer[0] != '\0')
+				names.emplace_back(buffer.data());
+		}
+		std::sort(names.begin(), names.end());
+		names.erase(std::unique(names.begin(), names.end()), names.end());
+		return names;
 	}
 
 	// Expands xyz positions to xyzw with w = 1, the layout the position buffer uses.
@@ -481,20 +506,14 @@ void Engine::LoadAssets(GameObjects gameObjects, Cameras cameras, Sunlights sunl
 	libraryInsertionError.clear();
 	meshLibraryGroups.clear();
 	meshLibraryError.clear();
-	std::ifstream libraryFile(currentPath);
-	if (libraryFile)
-	{
-		meshLibraryGroups = ReadMeshLibraryGroups(libraryFile);
-		if (libraryFile.bad())
-		{
-			meshLibraryGroups.clear();
-			meshLibraryError = "Could not read the model library.";
-		}
-	}
+	// Decode the library once: it provides both the group list for the asset
+	// library window and the geometry for the scene objects. A missing or
+	// unreadable library is also reported per object by PrepareObjectResources.
+	AssetSuiteSession assets;
+	if (assets.LoadMeshLibrary(currentPath))
+		meshLibraryGroups = ListSubmeshNames(assets.context, assets.meshLibrary);
 	else
-	{
 		meshLibraryError = "Could not open the model library.";
-	}
 
 	libraryTextures.clear();
 	libraryTextureAssignments.clear();
@@ -517,10 +536,6 @@ void Engine::LoadAssets(GameObjects gameObjects, Cameras cameras, Sunlights sunl
 		if (found != meshTextures.end() && found->second.size() == 1)
 			libraryTextureAssignments[name] = *found->second.begin();
 	}
-
-	// A missing or unreadable library is reported per object by PrepareObjectResources.
-	AssetSuiteSession assets;
-	assets.LoadMeshLibrary(currentPath);
 
 	const auto aspectRatio = static_cast<float>(windowContext.GetWidth()) / static_cast<float>(windowContext.GetHeight());
 
