@@ -7,10 +7,33 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <wchar.h>
+#include <wctype.h>
 #include <dxgidebug.h>
 #include <d3d12.h>
 
 extern WindowContext windowContext;
+
+namespace
+{
+	// True if the process command line holds flag as a whole argument, e.g. --d3d-debug.
+	bool HasCommandLineFlag(const wchar_t* flag)
+	{
+		const wchar_t* commandLine = GetCommandLineW();
+		const size_t length = wcslen(flag);
+		for (const wchar_t* match = wcsstr(commandLine, flag); match; match = wcsstr(match + 1, flag))
+		{
+			const bool startsArgument = match == commandLine || iswspace(match[-1]) || match[-1] == L'"';
+			const wchar_t next = match[length];
+			const bool endsArgument = next == L'\0' || iswspace(next) || next == L'"';
+			if (startsArgument && endsArgument)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+}
 
 DeviceContext::DeviceContext() : fenceValue(1), currentBackBufferIndex(0)
 {
@@ -185,23 +208,37 @@ void DeviceContext::LogAdapterInfo(IDXGIAdapter* adapter)
 
 void DeviceContext::EnableDebugLayer()
 {
-#if defined(DEBUG)
-	ID3D12Debug* debugInterface_0;
-	ExitIfFailed(D3D12GetDebugInterface(IID_PPV_ARGS(&debugInterface_0)));
-	debugInterface_0->EnableDebugLayer();
-
-	// GPU-based validation made every draw cost ~70 us on the CPU (San Miguel,
-	// 2,200 objects: 350 ms frames). Opt in with SUPEREZ_GPU_VALIDATION=1.
-	char value[8] = {};
-	size_t length = 0;
-	if (getenv_s(&length, value, "SUPEREZ_GPU_VALIDATION") == 0 && length > 0 && value[0] == '1')
+	// The debug layer validates every API call as it is recorded. On San Miguel
+	// (2,203 objects, ~68,000 calls a frame) it took frames from ~34 ms to ~121 ms,
+	// so it is off by default in every build. Opt in from the command line:
+	//   --d3d-debug       D3D12 debug layer
+	//   --gpu-validation  debug layer plus GPU-based validation (much slower still)
+	const bool gpuValidation = HasCommandLineFlag(L"--gpu-validation");
+	if (!gpuValidation && !HasCommandLineFlag(L"--d3d-debug"))
 	{
-		ID3D12Debug1* debugInterface_1;
-		ExitIfFailed(debugInterface_0->QueryInterface(IID_PPV_ARGS(&debugInterface_1)));
-		debugInterface_1->SetEnableGPUBasedValidation(true);
-		OutputDebugString(L"D3D12 GPU-based validation enabled\n");
+		return;
 	}
-#endif
+
+	ID3D12Debug* debugInterface_0 = nullptr;
+	if (FAILED(D3D12GetDebugInterface(IID_PPV_ARGS(&debugInterface_0))))
+	{
+		OutputDebugString(L"D3D12 debug layer requested but not available (install the Graphics Tools optional feature)\n");
+		return;
+	}
+	debugInterface_0->EnableDebugLayer();
+	OutputDebugString(L"D3D12 debug layer enabled\n");
+
+	if (gpuValidation)
+	{
+		ID3D12Debug1* debugInterface_1 = nullptr;
+		if (SUCCEEDED(debugInterface_0->QueryInterface(IID_PPV_ARGS(&debugInterface_1))))
+		{
+			debugInterface_1->SetEnableGPUBasedValidation(true);
+			debugInterface_1->Release();
+			OutputDebugString(L"D3D12 GPU-based validation enabled\n");
+		}
+	}
+	debugInterface_0->Release();
 }
 
 void DeviceContext::Signal()

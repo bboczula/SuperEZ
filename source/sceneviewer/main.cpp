@@ -42,10 +42,16 @@ int main(int argc, char *argv[])
 	engine.CreateRenderResources();
 
 	SceneViewer app;
-	// SceneViewer.exe <sceneName> opens assets/<sceneName>/<sceneName>.xml
-	if (argc > 1 && argv[1][0] != '\0')
+	// SceneViewer.exe [<sceneName>] [--d3d-debug] [--gpu-validation]
+	// <sceneName> opens assets/<sceneName>/<sceneName>.xml. Flags starting with
+	// "--" are read by the engine itself (see DeviceContext::EnableDebugLayer).
+	for (int i = 1; i < argc; ++i)
 	{
-		app.startupScene = argv[1];
+		if (argv[i][0] != '\0' && !(argv[i][0] == '-' && argv[i][1] == '-'))
+		{
+			app.startupScene = argv[i];
+			break;
+		}
 	}
 	engine.Run(app);
 	return 0;
