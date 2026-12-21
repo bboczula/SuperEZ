@@ -395,3 +395,13 @@ FodyWeavers.xsd
 # Tracy profiler captures
 tracy/
 *.tracy
+
+# Nsight Graphics captures and projects
+*.ngfx-capture
+*.ngfx-proj
+
+# Stray vim netrw folder
+NetrwTreeListing*/
+
+# Claude Code local settings
+.claude/settings.local.json
