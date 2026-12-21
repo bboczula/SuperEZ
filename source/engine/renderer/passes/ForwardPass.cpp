@@ -191,6 +191,7 @@ void ForwardPass::Execute()
 	renderContext.BindConstantBuffer(commandList, sunlightViewProjectionBuffer, 6);
 	debugSettings.visualizeSelectedMip = visualizeSelectedMip ? 1 : 0;
 	debugSettings.useAmbientOcclusion = renderContext.IsAmbientOcclusionEnabled() ? 1 : 0;
+	debugSettings.showAmbientOcclusionOnly = showAmbientOcclusionOnly ? 1 : 0;
 	renderContext.UpdateConstantBuffer(debugSettingsBuffer, &debugSettings, sizeof(debugSettings));
 	renderContext.BindConstantBuffer(commandList, debugSettingsBuffer, 7);
 	HTexture shadowMapTexture = renderContext.GetShadowMapTexture();
@@ -299,6 +300,12 @@ void ForwardPass::RegisterSettings(RenderPassSettings& settings)
 		"visualize_selected_mip",
 		"Visualize selected mip",
 		&visualizeSelectedMip);
+
+	settings.AddBool(
+		GetName(),
+		"show_ao_only",
+		"Show AO only",
+		&showAmbientOcclusionOnly);
 
 	settings.AddColorLegend(
 		GetName(),

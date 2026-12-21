@@ -48,7 +48,8 @@ struct DebugSettings
 	int visualizeSelectedMip = 0;
 	float mipVisualizationStrength = 0.75f;
 	int useAmbientOcclusion = 1; // 0 = Forward uses AO = 1 (SSAO or the depth prepass is off)
-	float debugSettingsPadding[2] = {};
+	int showAmbientOcclusionOnly = 0; // 1 = Forward outputs the AO as grey
+	float debugSettingsPadding[1] = {};
 };
 
 struct SunlightViewProjection
