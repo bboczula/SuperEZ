@@ -3,10 +3,10 @@
 #include "../../bind/RootSignatureBuilder.h"
 #include "../../core/InputLayout.h"
 #include "../../engine/camera/Camera.h"
-#include "../../engine/WindowContext.h"
+
+#include <assert.h>
 
 extern RenderContext renderContext;
-extern WindowContext windowContext;
 
 NormalsAndDepthPrePass::NormalsAndDepthPrePass() : RenderPass(L"NormalsAndDepthPre", L"normals_and_depth_pre.hlsl", Type::Graphics)
 {
@@ -33,19 +33,19 @@ void NormalsAndDepthPrePass::ConfigurePipelineState()
 	builder.AddConstants(16, 2, 0, D3D12_SHADER_VISIBILITY_VERTEX); // [2] b2 view (needed at R10)
 	rootSignature = renderContext.CreateRootSignature(builder);
 
-	// Menu height seems to be 20 pixels
-// The actual viewport size is this ImVec2(1920 - 400, 1080 - menuHeight - 25);
-	int viewportWidth = 1920;
-	int viewportHeight = 1080;
-#if IS_EDITOR
-	const int menuHeight = 20;
-	viewportWidth -= 400; // Assuming the menu takes 400 pixels
-	viewportHeight -= menuHeight - 25; // Assuming the status bar takes 25 pixels
-#endif
+	int viewportWidth = 0;
+	int viewportHeight = 0;
+	renderContext.GetSceneViewportSize(viewportWidth, viewportHeight);
 	renderTarget = renderContext.CreateRenderTarget("RT_NormalsAndDepthPrePass", RenderTargetFormat::RGBA16_FLOAT, viewportWidth, viewportHeight);
 	// The scene depth: written and cleared here, reused read-only by ForwardPass
-	depthBuffer = renderContext.CreateDepthBuffer(windowContext.GetWidth(), windowContext.GetHeight(), "DB_SceneDepth");
+	depthBuffer = renderContext.CreateDepthBuffer(viewportWidth, viewportHeight, "DB_SceneDepth");
 	renderContext.SetSceneDepthBuffer(depthBuffer);
+
+	// R6: the normals and the depth must line up pixel for pixel
+	const auto normalsDesc = renderContext.GetTexture(renderContext.GetTexture(renderTarget))->GetResource()->GetDesc();
+	const auto depthDesc = renderContext.GetTexture(renderContext.GetTexture(depthBuffer))->GetResource()->GetDesc();
+	assert(normalsDesc.Width == depthDesc.Width && normalsDesc.Height == depthDesc.Height && "Normals and scene depth sizes differ");
+	(void)normalsDesc; (void)depthDesc; // unused when asserts are compiled out
 }
 
 void NormalsAndDepthPrePass::Initialize()

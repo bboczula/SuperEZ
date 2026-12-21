@@ -12,6 +12,7 @@
 #include "../../externals/SimpleMath/SimpleMath.cpp"
 
 #include <pix3.h>
+#include <assert.h>
 
 extern DeviceContext deviceContext;
 extern RenderContext renderContext;
@@ -65,15 +66,9 @@ void ForwardPass::ConfigurePipelineState()
 	builder.AddConstants(4, 6, 0, D3D12_SHADER_VISIBILITY_PIXEL); // Root Constants @ b6 (material)
 	rootSignature = renderContext.CreateRootSignature(builder);
 
-	// Menu height seems to be 20 pixels
-	// The actual viewport size is this ImVec2(1920 - 400, 1080 - menuHeight - 25);
-	int viewportWidth = 1920;
-	int viewportHeight = 1080;
-#if IS_EDITOR
-	const int menuHeight = 20;
-	viewportWidth -= 400; // Assuming the menu takes 400 pixels
-	viewportHeight -= menuHeight - 25; // Assuming the status bar takes 25 pixels
-#endif
+	int viewportWidth = 0;
+	int viewportHeight = 0;
+	renderContext.GetSceneViewportSize(viewportWidth, viewportHeight);
 	renderTarget = renderContext.CreateRenderTarget("RT_ForwardPass", RenderTargetFormat::RGB8_UNORM, viewportWidth, viewportHeight);
 	// Depth comes from NormalsAndDepthPrePass: test against it, never write or clear it
 	depthReadOnly = true;
@@ -94,6 +89,11 @@ void ForwardPass::ConfigurePipelineState()
 
 void ForwardPass::Initialize()
 {
+	// R6: Forward tests against the prepass depth and will read AO at SV_Position, so sizes must match
+	const auto colorDesc = renderContext.GetTexture(renderContext.GetTexture(renderTarget))->GetResource()->GetDesc();
+	const auto depthDesc = renderContext.GetTexture(renderContext.GetTexture(renderContext.GetSceneDepthBuffer()))->GetResource()->GetDesc();
+	assert(colorDesc.Width == depthDesc.Width && colorDesc.Height == depthDesc.Height && "Forward target and scene depth sizes differ");
+	(void)colorDesc; (void)depthDesc; // unused when asserts are compiled out
 }
 
 void ForwardPass::Update()

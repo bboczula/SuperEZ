@@ -294,6 +294,18 @@ HRenderTarget RenderContext::CreateRenderTarget(const char* name, HTexture textu
 	return HRenderTarget(renderTargets.size() - 1);
 }
 
+void RenderContext::GetSceneViewportSize(int& width, int& height) const
+{
+	width = 1920;
+	height = 1080;
+#if IS_EDITOR
+	// The Editor shows the scene in a panel: minus the 400 px side panel,
+	// the 20 px menu bar and the 25 px status bar (see ImGuiPass).
+	width -= 400;
+	height -= 20 + 25;
+#endif
+}
+
 HDepthBuffer RenderContext::CreateDepthBuffer()
 {
 	OutputDebugString(L"CreateDepthBuffer\n");

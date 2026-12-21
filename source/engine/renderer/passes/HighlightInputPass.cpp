@@ -26,13 +26,9 @@ void HighlightInputPass::ConfigurePipelineState()
     builder.AddConstants(16, 1, 0, D3D12_SHADER_VISIBILITY_ALL); // Root Constants @ b1
     rootSignature = renderContext.CreateRootSignature(builder);
 
-    int viewportWidth = 1920;
-    int viewportHeight = 1080;
-#if IS_EDITOR
-    const int menuHeight = 20;
-    viewportWidth -= 400; // Assuming the menu takes 400 pixels
-    viewportHeight -= menuHeight - 25; // Assuming the status bar takes 25 pixels
-#endif
+    int viewportWidth = 0;
+    int viewportHeight = 0;
+    renderContext.GetSceneViewportSize(viewportWidth, viewportHeight);
     renderTarget = renderContext.CreateRenderTarget("RT_HighlightInputPass", renderContext.GetTexture("HighlightClearTexture"));
     depthBuffer = renderContext.CreateDepthBuffer();
 }

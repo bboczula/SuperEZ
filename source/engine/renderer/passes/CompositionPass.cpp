@@ -25,13 +25,9 @@ void CompositionPass::ConfigurePipelineState()
 #endif
 	rootSignature = renderContext.CreateRootSignature(builder);
 
-	int viewportWidth = 1920;
-	int viewportHeight = 1080;
-#if IS_EDITOR
-	const int menuHeight = 20;
-	viewportWidth -= 400; // Assuming the menu takes 400 pixels
-	viewportHeight -= menuHeight - 25; // Assuming the status bar takes 25 pixels
-#endif
+	int viewportWidth = 0;
+	int viewportHeight = 0;
+	renderContext.GetSceneViewportSize(viewportWidth, viewportHeight);
 	TextureCreateDesc textureDesc;
 	textureDesc.width = viewportWidth;
 	textureDesc.height = viewportHeight;

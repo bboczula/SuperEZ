@@ -18,13 +18,9 @@ void HighlightPass::ConfigurePipelineState()
 	builder.AddSRVTable(0, 1, D3D12_SHADER_VISIBILITY_ALL); // SRV t0
 	rootSignature = renderContext.CreateRootSignature(builder);
 
-	int viewportWidth = 1920;
-	int viewportHeight = 1080;
-#if IS_EDITOR
-	const int menuHeight = 20;
-	viewportWidth -= 400; // Assuming the menu takes 400 pixels
-	viewportHeight -= menuHeight - 25; // Assuming the status bar takes 25 pixels
-#endif
+	int viewportWidth = 0;
+	int viewportHeight = 0;
+	renderContext.GetSceneViewportSize(viewportWidth, viewportHeight);
 	TextureCreateDesc textureDesc;
 	textureDesc.width = viewportWidth;
 	textureDesc.height = viewportHeight;
@@ -53,9 +49,9 @@ void HighlightPass::Update()
 void HighlightPass::Execute()
 {
 	HTexture highlightSeedTexture = renderContext.GetTexture("HighlightClearTexture");
-	const int menuHeight = 20;
-	int viewportWidth = 1920 - 400; // Assuming the menu takes 400 pixels
-	int viewportHeight = 1080 - menuHeight - 25; // Assuming the status bar takes 25 pixels
+	int viewportWidth = 0;
+	int viewportHeight = 0;
+	renderContext.GetSceneViewportSize(viewportWidth, viewportHeight);
 
 	// The input texture needs to be 4, previous ones don't have valid SRV offset
 	renderContext.SetupRenderPass(commandList, pipelineState, rootSignature);

@@ -168,6 +168,9 @@ public:
 	HTexture GetShadowMapTexture() const { return shadowMapTexture; }
 	void SetSceneDepthBuffer(HDepthBuffer depthBuffer) { sceneDepthBuffer = depthBuffer; }
 	HDepthBuffer GetSceneDepthBuffer() const { return sceneDepthBuffer; }
+	// Size of the 3D scene image (Forward's colour target, the prepass targets and the scene depth).
+	// Single source of truth: every scene-sized texture must use this.
+	void GetSceneViewportSize(int& width, int& height) const;
 	HRenderTarget CreateRenderTarget(const char* name, RenderTargetFormat format);
 	HRenderTarget CreateRenderTarget(const char* name, RenderTargetFormat format, int width, int height);
 	HRenderTarget CreateRenderTarget(const char* name, HTexture texture);
