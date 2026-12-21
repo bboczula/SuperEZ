@@ -71,6 +71,10 @@ void AmbientOcclusionPass::Initialize()
 
 void AmbientOcclusionPass::Update()
 {
+	// Without the prepass there is no fresh depth or normals to work from (Update order:
+	// the prepass has already published its flag by now, it comes first in the graph)
+	renderContext.SetAmbientOcclusionEnabled(enabled && renderContext.IsDepthPrepassEnabled());
+
 	// Once per frame on the CPU: the shader rebuilds positions with the inverse and
 	// projects samples with the projection itself. Inverting per pixel would be wasteful.
 	projection = renderContext.GetActiveCamera()->Projection();
@@ -79,6 +83,11 @@ void AmbientOcclusionPass::Update()
 
 void AmbientOcclusionPass::Execute()
 {
+	if (!renderContext.IsAmbientOcclusionEnabled())
+	{
+		return; // Forward uses AO = 1, the stale texture is never read
+	}
+
 	// The prepass left its outputs as a depth target and a render target. A compute shader
 	// reads them as NON_PIXEL_SHADER_RESOURCE ("non pixel" = any stage except the pixel shader)
 	// and writes the AO through a UAV.
@@ -115,4 +124,12 @@ void AmbientOcclusionPass::PostSubmit()
 
 void AmbientOcclusionPass::Allocate(DeviceContext* deviceContext)
 {
+}
+
+void AmbientOcclusionPass::RegisterSettings(RenderPassSettings& settings)
+{
+	settings.AddBool(GetName(), "ssao_enabled", "SSAO enabled", &enabled);
+	settings.AddFloat(GetName(), "ssao_radius", "Radius (scene units)", &params.radius, 0.01f, 5.0f, 0.01f);
+	settings.AddFloat(GetName(), "ssao_bias", "Bias", &params.bias, 0.0f, 0.5f, 0.001f);
+	settings.AddFloat(GetName(), "ssao_intensity", "Intensity (power)", &params.intensity, 0.1f, 8.0f, 0.1f);
 }

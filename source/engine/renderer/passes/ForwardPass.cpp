@@ -190,6 +190,7 @@ void ForwardPass::Execute()
 	renderContext.UpdateConstantBuffer(sunlightViewProjectionBuffer, &sunlightViewProjection, sizeof(sunlightViewProjection));
 	renderContext.BindConstantBuffer(commandList, sunlightViewProjectionBuffer, 6);
 	debugSettings.visualizeSelectedMip = visualizeSelectedMip ? 1 : 0;
+	debugSettings.useAmbientOcclusion = renderContext.IsAmbientOcclusionEnabled() ? 1 : 0;
 	renderContext.UpdateConstantBuffer(debugSettingsBuffer, &debugSettings, sizeof(debugSettings));
 	renderContext.BindConstantBuffer(commandList, debugSettingsBuffer, 7);
 	HTexture shadowMapTexture = renderContext.GetShadowMapTexture();

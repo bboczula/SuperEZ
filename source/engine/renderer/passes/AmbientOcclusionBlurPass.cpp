@@ -60,6 +60,11 @@ void AmbientOcclusionBlurPass::Update()
 
 void AmbientOcclusionBlurPass::Execute()
 {
+	if (!renderContext.IsAmbientOcclusionEnabled())
+	{
+		return; // nothing new to blur, Forward uses AO = 1
+	}
+
 	renderContext.TransitionTo(commandList, inputTexture, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
 	renderContext.TransitionTo(commandList, outputTexture, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 

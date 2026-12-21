@@ -37,6 +37,7 @@ cbuffer DebugSettings : register(b4)
     float shaderMipBias;
     int visualizeSelectedMip;
     float mipVisualizationStrength;
+    int useAmbientOcclusion;    // 0 when SSAO or the depth prepass is off: AO = 1
 };
 
 cbuffer CameraPositionData : register(b5)
@@ -181,7 +182,7 @@ float4 PSMain(PSInput input) : SV_TARGET
     float3 ambientLight = albedo.rgb * lightColor.xyz * ambientStrength;
     // SSAO darkens only the ambient term: direct light already has the shadow map.
     // Same size as the render target, so the pixel coordinate is the texel coordinate.
-    float ao = ambientOcclusionTexture.Load(int3(input.position.xy, 0));
+    float ao = useAmbientOcclusion != 0 ? ambientOcclusionTexture.Load(int3(input.position.xy, 0)) : 1.0f;
     ambientLight *= ao;
     float3 directLight = albedo.rgb * lightColor.xyz * diffuse * shadowVisibility;
     float3 specularLight = lightColor.xyz * specular * shadowVisibility;

@@ -47,7 +47,8 @@ struct DebugSettings
 	float shaderMipBias = 0.0f;
 	int visualizeSelectedMip = 0;
 	float mipVisualizationStrength = 0.75f;
-	float debugSettingsPadding[3] = {};
+	int useAmbientOcclusion = 1; // 0 = Forward uses AO = 1 (SSAO or the depth prepass is off)
+	float debugSettingsPadding[2] = {};
 };
 
 struct SunlightViewProjection
@@ -171,6 +172,10 @@ public:
 	// Set by NormalsAndDepthPrePass from its "Use depth prepass" setting, read by ForwardPass
 	void SetDepthPrepassEnabled(bool enabled) { depthPrepassEnabled = enabled; }
 	bool IsDepthPrepassEnabled() const { return depthPrepassEnabled; }
+	// Set by AmbientOcclusionPass every Update: its "SSAO enabled" setting AND the depth prepass.
+	// Read by the blur and ForwardPass, which use AO = 1 when it is off.
+	void SetAmbientOcclusionEnabled(bool enabled) { ambientOcclusionEnabled = enabled; }
+	bool IsAmbientOcclusionEnabled() const { return ambientOcclusionEnabled; }
 	// Size of the 3D scene image (Forward's colour target, the prepass targets and the scene depth).
 	// Single source of truth: every scene-sized texture must use this.
 	void GetSceneViewportSize(int& width, int& height) const;
@@ -309,6 +314,7 @@ private:
 	HTexture shadowMapTexture;
 	HDepthBuffer sceneDepthBuffer;
 	bool depthPrepassEnabled = true;
+	bool ambientOcclusionEnabled = true;
 private:
 	uint32_t currentSelectedObjectID = ~0u; // ~0u == invalid ID (aka nothing selected)
 	bool wasObjectSeleced = false;

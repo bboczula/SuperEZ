@@ -21,6 +21,7 @@ public:
 	void Execute() override;
 	void PostSubmit() override;
 	void Allocate(DeviceContext* deviceContext) override;
+	void RegisterSettings(RenderPassSettings& settings) override;
 private:
 	// Root parameter [2], b2 in the shader. Exactly 8 floats, the size the root signature declares.
 	struct Params
@@ -34,6 +35,7 @@ private:
 	};
 	static_assert(sizeof(Params) == 8 * sizeof(float), "Params must match the 8 root constants");
 
+	bool enabled = true; // "SSAO enabled"
 	Params params;
 	DirectX::SimpleMath::Matrix projection;
 	DirectX::SimpleMath::Matrix inverseProjection;
