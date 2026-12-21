@@ -48,6 +48,12 @@ DirectX::SimpleMath::Matrix Camera::ViewProjecttion()
 	return viewProjection;
 }
 
+DirectX::SimpleMath::Matrix Camera::View()
+{
+	CalculateViewProjectionMatrix();
+	return view;
+}
+
 void Camera::SetPosition(DirectX::SimpleMath::Vector3 position)
 {
 	this->position = position;

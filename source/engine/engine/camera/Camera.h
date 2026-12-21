@@ -16,6 +16,7 @@ public:
 	Camera(float aspectRatio, DirectX::SimpleMath::Vector3 position, DirectX::SimpleMath::Vector3 rotation);
 	DirectX::SimpleMath::Matrix* GetViewProjectionMatrixPtr();
 	DirectX::SimpleMath::Matrix ViewProjecttion();
+	DirectX::SimpleMath::Matrix View();
 	void SetPosition(DirectX::SimpleMath::Vector3 position);
 	DirectX::SimpleMath::Vector3 GetPosition();
 	void SetRotation(DirectX::SimpleMath::Vector3 rotation);

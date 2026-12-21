@@ -26,7 +26,8 @@ enum RenderTargetFormat
 {
 	RGB8_UNORM,
 	R32G32_UINT,
-	R32_UINT
+	R32_UINT,
+	RGBA16_FLOAT
 };
 
 struct SunlightConstants

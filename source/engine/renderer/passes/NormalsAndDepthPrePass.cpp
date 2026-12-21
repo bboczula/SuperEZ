@@ -24,7 +24,7 @@ void NormalsAndDepthPrePass::ConfigurePipelineState()
 {
 	// Pre-AutomaticInitialize Procedure
 	inputLayout = renderContext.CreateInputLayout();
-	renderContext.GetInputLayout(inputLayout)->AppendElementT(VertexStream::Position);
+	renderContext.GetInputLayout(inputLayout)->AppendElementT(VertexStream::Position, VertexStream::Color, VertexStream::TexCoord, VertexStream::Normal);
 
 	// Now we can create the root signature
 	RootSignatureBuilder builder;
@@ -42,7 +42,7 @@ void NormalsAndDepthPrePass::ConfigurePipelineState()
 	viewportWidth -= 400; // Assuming the menu takes 400 pixels
 	viewportHeight -= menuHeight - 25; // Assuming the status bar takes 25 pixels
 #endif
-	renderTarget = renderContext.CreateRenderTarget("RT_NormalsAndDepthPrePass", RenderTargetFormat::RGB8_UNORM, viewportWidth, viewportHeight);
+	renderTarget = renderContext.CreateRenderTarget("RT_NormalsAndDepthPrePass", RenderTargetFormat::RGBA16_FLOAT, viewportWidth, viewportHeight);
 	// The scene depth: written and cleared here, reused read-only by ForwardPass
 	depthBuffer = renderContext.CreateDepthBuffer(windowContext.GetWidth(), windowContext.GetHeight(), "DB_SceneDepth");
 	renderContext.SetSceneDepthBuffer(depthBuffer);
@@ -65,6 +65,7 @@ void NormalsAndDepthPrePass::Execute()
 	renderContext.ClearDepthBuffer(commandList, depthBuffer);
 
 	renderContext.SetInlineConstants(commandList, renderContext.GetActiveCamera()->ViewProjecttion(), 0);
+	renderContext.SetInlineConstants(commandList, renderContext.GetActiveCamera()->View(), 2);
 
 	const auto& items = renderContext.GetRenderItems();
 	for (const RenderItem& item : items)

@@ -266,6 +266,9 @@ HRenderTarget RenderContext::CreateRenderTarget(const char* name, RenderTargetFo
 	case RenderTargetFormat::R32_UINT:
 		dxgiFormat = DXGI_FORMAT_R32_FLOAT;
 		break;
+	case RenderTargetFormat::RGBA16_FLOAT:
+		dxgiFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
+		break;
 	};
 
 	HTexture texture = CreateRenderTargetTexture(width, height, name, dxgiFormat);
@@ -1398,6 +1401,12 @@ void RenderContext::CleraRenderTarget(HCommandList commandList, HRenderTarget re
 		float clearValue = 0.0f;
 		commandLists[commandList.Index()]->GetCommandList()->ClearRenderTargetView(rtvHandle, &clearValue, 0, nullptr);
 		return;
+	}
+	else if (format == DXGI_FORMAT_R16G16B16A16_FLOAT)
+	{
+		// Clear to zero: a zero-length normal means "no geometry here"
+		float clearColor[] = { 0.0f, 0.0f, 0.0f, 0.0f };
+		commandLists[commandList.Index()]->GetCommandList()->ClearRenderTargetView(rtvHandle, clearColor, 0, nullptr);
 	}
 }
 
