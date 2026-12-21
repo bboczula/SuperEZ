@@ -20,4 +20,6 @@ public:
 	void PostSubmit() override;
 	void Allocate(DeviceContext* deviceContext) override;
 	void RegisterSettings(RenderPassSettings& settings) override;
+private:
+	bool enabled = true; // "Use depth prepass" (R12): off = ForwardPass writes its own depth again
 };

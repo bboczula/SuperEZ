@@ -168,6 +168,9 @@ public:
 	HTexture GetShadowMapTexture() const { return shadowMapTexture; }
 	void SetSceneDepthBuffer(HDepthBuffer depthBuffer) { sceneDepthBuffer = depthBuffer; }
 	HDepthBuffer GetSceneDepthBuffer() const { return sceneDepthBuffer; }
+	// Set by NormalsAndDepthPrePass from its "Use depth prepass" setting, read by ForwardPass
+	void SetDepthPrepassEnabled(bool enabled) { depthPrepassEnabled = enabled; }
+	bool IsDepthPrepassEnabled() const { return depthPrepassEnabled; }
 	// Size of the 3D scene image (Forward's colour target, the prepass targets and the scene depth).
 	// Single source of truth: every scene-sized texture must use this.
 	void GetSceneViewportSize(int& width, int& height) const;
@@ -305,6 +308,7 @@ private:
 	SunlightViewProjection sunlightViewProjection;
 	HTexture shadowMapTexture;
 	HDepthBuffer sceneDepthBuffer;
+	bool depthPrepassEnabled = true;
 private:
 	uint32_t currentSelectedObjectID = ~0u; // ~0u == invalid ID (aka nothing selected)
 	bool wasObjectSeleced = false;

@@ -33,4 +33,7 @@ private:
 	// Debug comparison only. sRGB mip generation remains enabled in both modes.
 	bool useLinearLighting = true;
 	bool visualizeSelectedMip = false;
+	// R12 fallback when the depth prepass is off: Forward clears and writes its own depth
+	HPipelineState pipelineStateWritesDepth;
+	HDepthBuffer ownDepthBuffer;
 };

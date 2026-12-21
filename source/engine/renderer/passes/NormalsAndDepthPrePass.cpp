@@ -54,10 +54,18 @@ void NormalsAndDepthPrePass::Initialize()
 
 void NormalsAndDepthPrePass::Update()
 {
+	// Runs before any pass executes, so ForwardPass sees this frame's choice
+	renderContext.SetDepthPrepassEnabled(enabled);
 }
 
 void NormalsAndDepthPrePass::Execute()
 {
+	if (!enabled)
+	{
+		// Draw nothing: the normals and DB_SceneDepth keep their last contents
+		return;
+	}
+
 	renderContext.SetupRenderPass(commandList, pipelineState, rootSignature);
 	renderContext.SetDescriptorHeap(commandList);
 	renderContext.BindRenderTargetWithDepth(commandList, renderTarget, depthBuffer);
@@ -86,4 +94,5 @@ void NormalsAndDepthPrePass::Allocate(DeviceContext* deviceContext)
 
 void NormalsAndDepthPrePass::RegisterSettings(RenderPassSettings& settings)
 {
+	settings.AddBool(GetName(), "use_depth_prepass", "Use depth prepass", &enabled);
 }

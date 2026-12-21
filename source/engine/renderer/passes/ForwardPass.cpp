@@ -70,8 +70,10 @@ void ForwardPass::ConfigurePipelineState()
 	int viewportHeight = 0;
 	renderContext.GetSceneViewportSize(viewportWidth, viewportHeight);
 	renderTarget = renderContext.CreateRenderTarget("RT_ForwardPass", RenderTargetFormat::RGB8_UNORM, viewportWidth, viewportHeight);
-	// Depth comes from NormalsAndDepthPrePass: test against it, never write or clear it
+	// Depth normally comes from NormalsAndDepthPrePass: test against it, never write or clear it
 	depthReadOnly = true;
+	// Fallback for "Use depth prepass" off (R12)
+	ownDepthBuffer = renderContext.CreateDepthBuffer(viewportWidth, viewportHeight, "DB_ForwardOwn");
 	sunlightBuffer = renderContext.CreateConsantBuffer<SunlightConstants>();
 	const SunlightConstants& sunlightConstants = renderContext.GetSunlightConstants();
 	renderContext.UpdateConstantBuffer(sunlightBuffer, &sunlightConstants, sizeof(sunlightConstants));
@@ -94,6 +96,10 @@ void ForwardPass::Initialize()
 	const auto depthDesc = renderContext.GetTexture(renderContext.GetTexture(renderContext.GetSceneDepthBuffer()))->GetResource()->GetDesc();
 	assert(colorDesc.Width == depthDesc.Width && colorDesc.Height == depthDesc.Height && "Forward target and scene depth sizes differ");
 	(void)colorDesc; (void)depthDesc; // unused when asserts are compiled out
+
+	// Second PSO with the default depth state (LESS, writes on) for when the prepass is off
+	pipelineStateWritesDepth = renderContext.CreatePipelineState(&deviceContext, rootSignature, vertexShader, pixelShader,
+		inputLayout, renderTarget, false);
 }
 
 void ForwardPass::Update()
@@ -155,11 +161,16 @@ void ForwardPass::Update()
 
 void ForwardPass::Execute()
 {
-	renderContext.SetupRenderPass(commandList, pipelineState, rootSignature);
+	const bool usePrepassDepth = renderContext.IsDepthPrepassEnabled();
+	renderContext.SetupRenderPass(commandList, usePrepassDepth ? pipelineState : pipelineStateWritesDepth, rootSignature);
 	renderContext.SetDescriptorHeap(commandList);
-	depthBuffer = renderContext.GetSceneDepthBuffer();
+	depthBuffer = usePrepassDepth ? renderContext.GetSceneDepthBuffer() : ownDepthBuffer;
 	renderContext.BindRenderTargetWithDepth(commandList, renderTarget, depthBuffer);
 	renderContext.CleraRenderTarget(commandList, renderTarget);
+	if (!usePrepassDepth)
+	{
+		renderContext.ClearDepthBuffer(commandList, depthBuffer);
+	}
 
 	auto type = isPerspectiveCamera ? Camera::CameraType::PERSPECTIVE : Camera::CameraType::ORTHOGRAPHIC;
 	renderContext.GetActiveCamera()->SetType(type);
