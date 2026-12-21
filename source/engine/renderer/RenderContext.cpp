@@ -369,7 +369,7 @@ HShader RenderContext::CreateShader(LPCWSTR shaderFileName, LPCSTR entryPoint, L
 }
 
 HPipelineState RenderContext::CreatePipelineState(DeviceContext* deviceContext, HRootSignature rootSignature, HShader vertexShader,
-	HShader pixelShader, HInputLayout inputLayout, HRenderTarget renderTarget)
+	HShader pixelShader, HInputLayout inputLayout, HRenderTarget renderTarget, bool depthReadOnly)
 {
 	OutputDebugString(L"CreatePipelineState\n");
 
@@ -402,7 +402,8 @@ HPipelineState RenderContext::CreatePipelineState(DeviceContext* deviceContext, 
 		rootSignatures[rootSignature.Index()]->GetRootSignature(),
 		CD3DX12_SHADER_BYTECODE(shaders[vertexShader.Index()]->GetBlob()),
 		CD3DX12_SHADER_BYTECODE(shaders[pixelShader.Index()]->GetBlob()),
-		GetRenderTarget(renderTarget)->GetFormat());
+		GetRenderTarget(renderTarget)->GetFormat(),
+		depthReadOnly);
 
 	pipelineStates.push_back(pipelineState);
 

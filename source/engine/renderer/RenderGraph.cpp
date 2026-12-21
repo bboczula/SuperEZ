@@ -66,6 +66,13 @@ RenderGraph::RenderGraph(const EngineAssets& engineAssets)
 
 void RenderGraph::Execute()
 {
+	// Update every pass before executing any of them. ForwardPass::Update moves the camera,
+	// and passes that run before it (like the depth prepass) must see the same camera.
+	for (RenderPass* renderPass : renderPasses)
+	{
+		renderPass->Update();
+	}
+
 	for (RenderPass* renderPass : renderPasses)
 	{
 		// One profiler zone per pass, named after it (pass names are ASCII).
@@ -73,7 +80,6 @@ void RenderGraph::Execute()
 		size_t converted = 0;
 		wcstombs_s(&converted, passName, renderPass->GetName(), _TRUNCATE);
 		ZoneTransientN(passZone, passName, true);
-		renderPass->Update();
 		renderPass->PreExecute();
 		renderPass->Execute();
  		renderPass->PostExecute();

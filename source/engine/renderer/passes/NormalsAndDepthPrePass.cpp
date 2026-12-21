@@ -3,8 +3,10 @@
 #include "../../bind/RootSignatureBuilder.h"
 #include "../../core/InputLayout.h"
 #include "../../engine/camera/Camera.h"
+#include "../../engine/WindowContext.h"
 
 extern RenderContext renderContext;
+extern WindowContext windowContext;
 
 NormalsAndDepthPrePass::NormalsAndDepthPrePass() : RenderPass(L"NormalsAndDepthPre", L"normals_and_depth_pre.hlsl", Type::Graphics)
 {
@@ -41,7 +43,9 @@ void NormalsAndDepthPrePass::ConfigurePipelineState()
 	viewportHeight -= menuHeight - 25; // Assuming the status bar takes 25 pixels
 #endif
 	renderTarget = renderContext.CreateRenderTarget("RT_NormalsAndDepthPrePass", RenderTargetFormat::RGB8_UNORM, viewportWidth, viewportHeight);
-	depthBuffer = renderContext.CreateDepthBuffer();
+	// The scene depth: written and cleared here, reused read-only by ForwardPass
+	depthBuffer = renderContext.CreateDepthBuffer(windowContext.GetWidth(), windowContext.GetHeight(), "DB_SceneDepth");
+	renderContext.SetSceneDepthBuffer(depthBuffer);
 }
 
 void NormalsAndDepthPrePass::Initialize()

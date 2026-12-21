@@ -139,7 +139,7 @@ public:
 	HRootSignature CreateRootSignature(RootSignatureBuilder& builder);
 	HShader CreateShader(LPCWSTR shaderFileName, LPCSTR entryPoint, LPCSTR shaderModel);
 	HPipelineState CreatePipelineState(DeviceContext* deviceContext, HRootSignature rootSignature, HShader vertexShader,
-		HShader pixelShader, HInputLayout inputLayout, HRenderTarget renderTarget);
+		HShader pixelShader, HInputLayout inputLayout, HRenderTarget renderTarget, bool depthReadOnly = false);
 	HPipelineState CreateDepthOnlyPipelineState(DeviceContext* deviceContext, HRootSignature rootSignature,
 		HShader vertexShader, HInputLayout inputLayout);
 	HPipelineState CreatePipelineState(DeviceContext* deviceContext, HRootSignature rootSignature, HShader computeShader);
@@ -165,6 +165,8 @@ public:
 	const SunlightViewProjection& GetSunlightViewProjection() const { return sunlightViewProjection; }
 	void SetShadowMapTexture(HTexture texture) { shadowMapTexture = texture; }
 	HTexture GetShadowMapTexture() const { return shadowMapTexture; }
+	void SetSceneDepthBuffer(HDepthBuffer depthBuffer) { sceneDepthBuffer = depthBuffer; }
+	HDepthBuffer GetSceneDepthBuffer() const { return sceneDepthBuffer; }
 	HRenderTarget CreateRenderTarget(const char* name, RenderTargetFormat format);
 	HRenderTarget CreateRenderTarget(const char* name, RenderTargetFormat format, int width, int height);
 	HRenderTarget CreateRenderTarget(const char* name, HTexture texture);
@@ -298,6 +300,7 @@ private:
 	SunlightConstants sunlightConstants;
 	SunlightViewProjection sunlightViewProjection;
 	HTexture shadowMapTexture;
+	HDepthBuffer sceneDepthBuffer;
 private:
 	uint32_t currentSelectedObjectID = ~0u; // ~0u == invalid ID (aka nothing selected)
 	bool wasObjectSeleced = false;

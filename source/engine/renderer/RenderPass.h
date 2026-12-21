@@ -45,6 +45,7 @@ protected:
 	HCommandList commandList;
 	HRenderTarget renderTarget;
 	HDepthBuffer depthBuffer;
+	bool depthReadOnly = false; // Graphics only: depth test LESS_EQUAL, no depth writes (set before AutomaticInitialize)
 	LPCWSTR shaderSourceFileName;
 	PCWSTR name;
 };

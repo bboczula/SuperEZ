@@ -75,7 +75,8 @@ void ForwardPass::ConfigurePipelineState()
 	viewportHeight -= menuHeight - 25; // Assuming the status bar takes 25 pixels
 #endif
 	renderTarget = renderContext.CreateRenderTarget("RT_ForwardPass", RenderTargetFormat::RGB8_UNORM, viewportWidth, viewportHeight);
-	depthBuffer = renderContext.CreateDepthBuffer();
+	// Depth comes from NormalsAndDepthPrePass: test against it, never write or clear it
+	depthReadOnly = true;
 	sunlightBuffer = renderContext.CreateConsantBuffer<SunlightConstants>();
 	const SunlightConstants& sunlightConstants = renderContext.GetSunlightConstants();
 	renderContext.UpdateConstantBuffer(sunlightBuffer, &sunlightConstants, sizeof(sunlightConstants));
@@ -156,9 +157,9 @@ void ForwardPass::Execute()
 {
 	renderContext.SetupRenderPass(commandList, pipelineState, rootSignature);
 	renderContext.SetDescriptorHeap(commandList);
+	depthBuffer = renderContext.GetSceneDepthBuffer();
 	renderContext.BindRenderTargetWithDepth(commandList, renderTarget, depthBuffer);
 	renderContext.CleraRenderTarget(commandList, renderTarget);
-	renderContext.ClearDepthBuffer(commandList, depthBuffer);
 
 	auto type = isPerspectiveCamera ? Camera::CameraType::PERSPECTIVE : Camera::CameraType::ORTHOGRAPHIC;
 	renderContext.GetActiveCamera()->SetType(type);
