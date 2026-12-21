@@ -5,7 +5,7 @@
 // Type: Compute
 // Screen space ambient occlusion. Reads the scene depth and view-space normals written by
 // NormalsAndDepthPrePass and writes a single-channel AO term that ForwardPass multiplies into
-// its ambient light. R1: the pass is registered but does nothing yet.
+// its ambient light.
 
 class AmbientOcclusionPass : public RenderPass
 {
@@ -20,4 +20,6 @@ public:
 	void Execute() override;
 	void PostSubmit() override;
 	void Allocate(DeviceContext* deviceContext) override;
+private:
+	HTexture outputTexture; // R8_UNORM AO, 1 = unoccluded, written as a UAV, read as an SRV
 };
