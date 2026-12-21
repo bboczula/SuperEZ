@@ -21,5 +21,6 @@ public:
 	void PostSubmit() override;
 	void Allocate(DeviceContext* deviceContext) override;
 private:
+	HTexture normalsTexture; // RT_NormalsAndDepthPrePass: view-space normal * 0.5 + 0.5, alpha 0 = sky
 	HTexture outputTexture; // R8_UNORM AO, 1 = unoccluded, written as a UAV, read as an SRV
 };

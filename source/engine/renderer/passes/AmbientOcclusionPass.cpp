@@ -54,6 +54,10 @@ void AmbientOcclusionPass::Initialize()
 	const auto depthDesc = renderContext.GetTexture(renderContext.GetTexture(renderContext.GetSceneDepthBuffer()))->GetResource()->GetDesc();
 	assert(aoDesc.Width == depthDesc.Width && aoDesc.Height == depthDesc.Height && "AO texture and scene depth sizes differ");
 	(void)aoDesc; (void)depthDesc; // unused when asserts are compiled out
+
+	// Look the normals up once: GetTexture(name) is a linear strcmp over every texture
+	normalsTexture = renderContext.GetTexture("RT_NormalsAndDepthPrePass");
+	assert(normalsTexture.IsValid() && "AO needs the prepass normals");
 }
 
 void AmbientOcclusionPass::Update()
@@ -62,8 +66,20 @@ void AmbientOcclusionPass::Update()
 
 void AmbientOcclusionPass::Execute()
 {
-	// Nothing yet: PreExecute/PostExecute still reset and submit an empty command list,
-	// so the pass shows up as an "AmbientOcclusion" event in PIX between the prepass and Forward.
+	// The prepass left its outputs as a depth target and a render target. A compute shader
+	// reads them as NON_PIXEL_SHADER_RESOURCE ("non pixel" = any stage except the pixel shader)
+	// and writes the AO through a UAV.
+	HTexture depthTexture = renderContext.GetTexture(renderContext.GetSceneDepthBuffer());
+	renderContext.TransitionTo(commandList, depthTexture, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+	renderContext.TransitionTo(commandList, normalsTexture, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+	renderContext.TransitionTo(commandList, outputTexture, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+
+	// (R4/R5: bind and dispatch here)
+
+	// Put everything back, so Forward still finds the depth in DEPTH_WRITE as it expects
+	renderContext.TransitionBack(commandList, outputTexture);
+	renderContext.TransitionBack(commandList, normalsTexture);
+	renderContext.TransitionBack(commandList, depthTexture);
 }
 
 void AmbientOcclusionPass::PostSubmit()
