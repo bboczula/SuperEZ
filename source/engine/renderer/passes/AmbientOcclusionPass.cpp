@@ -97,7 +97,11 @@ void AmbientOcclusionPass::Execute()
 	renderContext.BindTextureOnlySRV(commandList, depthTexture, 4);
 	renderContext.BindTextureOnlySRV(commandList, normalsTexture, 5);
 
-	// (R5: dispatch here)
+	// One thread per pixel in 8x8 groups. Round up so the last partial row/column of groups
+	// still runs (1520 / 8 = 190 exactly, but 1035 / 8 = 129.4 -> 130); the shader skips the extra threads.
+	const UINT width = static_cast<UINT>(params.width);
+	const UINT height = static_cast<UINT>(params.height);
+	renderContext.Dispatch(commandList, (width + 7) / 8, (height + 7) / 8, 1);
 
 	// Put everything back, so Forward still finds the depth in DEPTH_WRITE as it expects
 	renderContext.TransitionBack(commandList, outputTexture);

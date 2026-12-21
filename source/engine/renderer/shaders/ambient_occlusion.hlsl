@@ -28,4 +28,11 @@ Texture2D<float4> Normals : register(t1);     // view-space normal * 0.5 + 0.5, 
 [numthreads(8, 8, 1)]
 void CSMain(uint3 dtid : SV_DispatchThreadID)
 {
+    // The dispatch is rounded up to whole 8x8 groups, so some threads fall outside the image
+    if (dtid.x >= (uint)screenSize.x || dtid.y >= (uint)screenSize.y)
+    {
+        return;
+    }
+
+    OutAO[dtid.xy] = 1.0f; // unoccluded everywhere until the real AO (R6-R8)
 }
