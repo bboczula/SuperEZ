@@ -11,6 +11,7 @@
 #include "passes/CompositionPass.h"
 #include "passes/ShadowMapPass.h"
 #include "passes/UserInterfacePass.h"
+#include "passes/NormalsAndDepthPrePass.h"
 
 #include <cstdlib>
 #include <tracy/Tracy.hpp>
@@ -23,6 +24,9 @@ RenderGraph::RenderGraph(const EngineAssets& engineAssets)
 
 	RenderPass* shadowMapPass = new ShadowMapPass();
 	renderPasses.push_back(shadowMapPass);
+
+	RenderPass* normalsAndDepthPrePass = new NormalsAndDepthPrePass();
+	renderPasses.push_back(normalsAndDepthPrePass);
 
 	RenderPass* forwardPass = new ForwardPass();
 	renderPasses.push_back(forwardPass);
