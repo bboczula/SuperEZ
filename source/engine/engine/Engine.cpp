@@ -922,6 +922,9 @@ void Engine::ProcessSingleFrame()
 	}
 
 	const FrameTime& frameTime = timeSystem->Tick();
+#if !IS_EDITOR
+	UpdateWindowTitleWithFrameRate(frameTime.unscaledDt);
+#endif
 	game->OnUpdate(frameTime);
 	sceneService->Update(frameTime.dt);
 
@@ -930,6 +933,37 @@ void Engine::ProcessSingleFrame()
 
 	winMessageSubject.RunPostFrame();
 }
+
+#if !IS_EDITOR
+// Game build has no ImGui status bar, so show the frame rate in the window title.
+// Averaged over half a second so the numbers are readable.
+void Engine::UpdateWindowTitleWithFrameRate(double frameSeconds)
+{
+	static wchar_t baseTitle[128] = {};
+	static double accumulatedSeconds = 0.0;
+	static int accumulatedFrames = 0;
+
+	HWND hwnd = windowContext.GetWindowHandle();
+	if (baseTitle[0] == L'\0')
+	{
+		GetWindowTextW(hwnd, baseTitle, 128);
+	}
+
+	accumulatedSeconds += frameSeconds;
+	++accumulatedFrames;
+	if (accumulatedSeconds < 0.5)
+	{
+		return;
+	}
+
+	const double averageMs = accumulatedSeconds * 1000.0 / accumulatedFrames;
+	wchar_t title[192];
+	swprintf_s(title, L"%s  |  %.1f FPS  |  %.2f ms", baseTitle, 1000.0 / averageMs, averageMs);
+	SetWindowTextW(hwnd, title);
+	accumulatedSeconds = 0.0;
+	accumulatedFrames = 0;
+}
+#endif
 
 void Engine::LoadSceneAssets(std::string sceneName)
 {

@@ -80,6 +80,7 @@ public:
 	void Run(IGame& game);
 	void ProcessSingleFrame();
 	void LoadSceneAssets(std::string sceneName);
+	void UpdateWindowTitleWithFrameRate(double frameSeconds); // Game build only (no ImGui status bar)
 	void LoadEngineAssets();
 	void UnloadSceneAssets();
 	void ChangeState(IEngineState* newState);

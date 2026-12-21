@@ -477,6 +477,12 @@ void ImGuiPass::Execute()
 	ImGui::Text("%s", vramLabel.c_str());
 	ImGui::PopStyleColor();
 
+	// Frame rate: ImGui averages io.Framerate over the last 60 frames.
+	// This is the whole frame (CPU + GPU + present wait), not GPU time alone.
+	const float fps = ImGui::GetIO().Framerate;
+	ImGui::SameLine(0.0f, 30.0f);
+	ImGui::Text("%.1f FPS  |  %.2f ms", fps, fps > 0.0f ? 1000.0f / fps : 0.0f);
+
 	ImGui::End();
 
 
