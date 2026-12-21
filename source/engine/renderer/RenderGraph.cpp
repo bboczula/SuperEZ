@@ -13,6 +13,7 @@
 #include "passes/UserInterfacePass.h"
 #include "passes/NormalsAndDepthPrePass.h"
 #include "passes/AmbientOcclusionPass.h"
+#include "passes/AmbientOcclusionBlurPass.h"
 
 #include <cstdlib>
 #include <tracy/Tracy.hpp>
@@ -32,6 +33,9 @@ RenderGraph::RenderGraph(const EngineAssets& engineAssets)
 	// Reads the prepass depth and normals, its AO texture is read by ForwardPass
 	RenderPass* ambientOcclusionPass = new AmbientOcclusionPass();
 	renderPasses.push_back(ambientOcclusionPass);
+
+	RenderPass* ambientOcclusionBlurPass = new AmbientOcclusionBlurPass();
+	renderPasses.push_back(ambientOcclusionBlurPass);
 
 	RenderPass* forwardPass = new ForwardPass();
 	renderPasses.push_back(forwardPass);
