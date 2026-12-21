@@ -1,6 +1,7 @@
 #include "AmbientOcclusionPass.h"
 #include "../RenderContext.h"
 #include "../../bind/RootSignatureBuilder.h"
+#include "../../engine/camera/Camera.h"
 
 #include <assert.h>
 
@@ -20,9 +21,15 @@ void AmbientOcclusionPass::PostAssetLoad()
 
 void AmbientOcclusionPass::ConfigurePipelineState()
 {
-	// A compute PSO still needs a root signature, even an empty one.
-	// The real parameters (matrices, UAV u0, depth t0, normals t1) arrive in R4.
+	// Root index = order of the Add calls, register = the bN/tN/uN the shader declares.
+	// 16 + 16 + 8 constants + 3 tables = 43 of the 64 DWORDs a root signature may hold.
 	RootSignatureBuilder builder;
+	builder.AddConstants(16, 0, 0, D3D12_SHADER_VISIBILITY_ALL); // [0] b0 projection
+	builder.AddConstants(16, 1, 0, D3D12_SHADER_VISIBILITY_ALL); // [1] b1 inverse projection
+	builder.AddConstants(8, 2, 0, D3D12_SHADER_VISIBILITY_ALL);  // [2] b2 params
+	builder.AddUAVTable(0, 1, D3D12_SHADER_VISIBILITY_ALL);      // [3] u0 AO output
+	builder.AddSRVTable(0, 1, D3D12_SHADER_VISIBILITY_ALL);      // [4] t0 scene depth
+	builder.AddSRVTable(1, 1, D3D12_SHADER_VISIBILITY_ALL);      // [5] t1 view-space normals
 	rootSignature = renderContext.CreateRootSignature(builder);
 
 	// The AO output. One channel is enough, R8_UNORM stores 0..1 in a byte.
@@ -42,6 +49,8 @@ void AmbientOcclusionPass::ConfigurePipelineState()
 	textureDesc.createRtv = true;  // only so it can be wrapped as a render target below
 	textureDesc.lifeSpan = APP;
 	outputTexture = renderContext.CreateEmptyTexture(textureDesc);
+	params.width = static_cast<float>(viewportWidth);
+	params.height = static_cast<float>(viewportHeight);
 
 	// Not drawn to as a render target: the wrapper only puts it in the Blit debug list.
 	renderTarget = renderContext.CreateRenderTarget("RT_AmbientOcclusionRaw", outputTexture);
@@ -62,6 +71,10 @@ void AmbientOcclusionPass::Initialize()
 
 void AmbientOcclusionPass::Update()
 {
+	// Once per frame on the CPU: the shader rebuilds positions with the inverse and
+	// projects samples with the projection itself. Inverting per pixel would be wasteful.
+	projection = renderContext.GetActiveCamera()->Projection();
+	inverseProjection = projection.Invert();
 }
 
 void AmbientOcclusionPass::Execute()
@@ -74,7 +87,17 @@ void AmbientOcclusionPass::Execute()
 	renderContext.TransitionTo(commandList, normalsTexture, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
 	renderContext.TransitionTo(commandList, outputTexture, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 
-	// (R4/R5: bind and dispatch here)
+	// Compute binds: SetCompute* calls, the CBV/SRV/UAV heap only (no samplers in compute)
+	renderContext.SetupRenderPass(commandList, pipelineState, rootSignature);
+	renderContext.SetDescriptorHeapCompute(commandList);
+	renderContext.SetInlineConstantsUAV(commandList, 16, &projection, 0);
+	renderContext.SetInlineConstantsUAV(commandList, 16, &inverseProjection, 1);
+	renderContext.SetInlineConstantsUAV(commandList, 8, &params, 2);
+	renderContext.BindTextureOnlyUAV(commandList, outputTexture, 3);
+	renderContext.BindTextureOnlySRV(commandList, depthTexture, 4);
+	renderContext.BindTextureOnlySRV(commandList, normalsTexture, 5);
+
+	// (R5: dispatch here)
 
 	// Put everything back, so Forward still finds the depth in DEPTH_WRITE as it expects
 	renderContext.TransitionBack(commandList, outputTexture);
