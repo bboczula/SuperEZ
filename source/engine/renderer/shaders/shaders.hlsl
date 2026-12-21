@@ -1,3 +1,5 @@
+#include "transform_common.hlsl"
+
 SamplerState LinearSampler : register(s0);
 Texture2D myTexture : register(t0);
 Texture2D shadowMap : register(t1);
@@ -71,9 +73,8 @@ PSInput VSMain(VSInput input)
 {
     PSInput o;
 
-    float4 p = float4(input.position.xyz, 1.0f);
-    float4 worldPos = mul(p, world);
-    o.position = mul(worldPos, viewProjection);
+    float4 worldPos;
+    TransformPosition(input.position.xyz, world, viewProjection, worldPos, o.position);
 
     o.color = input.color;
     o.texCoord = input.texCoord;

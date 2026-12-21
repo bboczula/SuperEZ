@@ -1,3 +1,5 @@
+#include "transform_common.hlsl"
+
 cbuffer CameraData : register(b0)
 {
     row_major float4x4 viewProjection;
@@ -28,8 +30,8 @@ struct PSInput
 PSInput VSMain(VSInput input)
 {
     PSInput result;
-    float4 worldPos = mul(float4(input.position.xyz, 1.0f), world);
-    result.position = mul(worldPos, viewProjection);
+    float4 worldPos;
+    TransformPosition(input.position.xyz, world, viewProjection, worldPos, result.position);
     // Object -> world -> view. Rotation only (3x3), so translation doesn't touch the normal.
     float3 worldNormal = mul(input.normal.xyz, (float3x3)world);
     result.viewNormal = mul(worldNormal, (float3x3)view);

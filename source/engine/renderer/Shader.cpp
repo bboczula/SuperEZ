@@ -25,7 +25,7 @@ void Shader::Compile(LPCWSTR shaderName, LPCSTR entryPoint, LPCSTR shaderModel)
 
 	// In final we will copy shaders to the bin directory
 	ID3DBlob* errorBlob = nullptr;
-	HRESULT result = D3DCompileFromFile(shaderName, defines, nullptr, entryPoint, shaderModel, compileFlags, 0, &blob, &errorBlob);
+	HRESULT result = D3DCompileFromFile(shaderName, defines, D3D_COMPILE_STANDARD_FILE_INCLUDE, entryPoint, shaderModel, compileFlags, 0, &blob, &errorBlob);
 
 	if (FAILED(result))
 	{
