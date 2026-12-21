@@ -17,6 +17,7 @@ public:
 	DirectX::SimpleMath::Matrix* GetViewProjectionMatrixPtr();
 	DirectX::SimpleMath::Matrix ViewProjecttion();
 	DirectX::SimpleMath::Matrix View();
+	DirectX::SimpleMath::Matrix Projection();
 	void SetPosition(DirectX::SimpleMath::Vector3 position);
 	DirectX::SimpleMath::Vector3 GetPosition();
 	void SetRotation(DirectX::SimpleMath::Vector3 rotation);
