@@ -3,6 +3,7 @@
 SamplerState LinearSampler : register(s0);
 Texture2D myTexture : register(t0);
 Texture2D shadowMap : register(t1);
+Texture2D<float> ambientOcclusionTexture : register(t2); // blurred SSAO, same size as this render target
 
 cbuffer CameraData : register(b0)
 {
@@ -178,6 +179,10 @@ float4 PSMain(PSInput input) : SV_TARGET
     specular *= materialSpecularStrength * step(0.00001f, lightFacing);
 
     float3 ambientLight = albedo.rgb * lightColor.xyz * ambientStrength;
+    // SSAO darkens only the ambient term: direct light already has the shadow map.
+    // Same size as the render target, so the pixel coordinate is the texel coordinate.
+    float ao = ambientOcclusionTexture.Load(int3(input.position.xy, 0));
+    ambientLight *= ao;
     float3 directLight = albedo.rgb * lightColor.xyz * diffuse * shadowVisibility;
     float3 specularLight = lightColor.xyz * specular * shadowVisibility;
     return float4(ambientLight + directLight + specularLight, albedo.a);

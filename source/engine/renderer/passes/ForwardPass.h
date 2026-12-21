@@ -36,4 +36,6 @@ private:
 	// R12 fallback when the depth prepass is off: Forward clears and writes its own depth
 	HPipelineState pipelineStateWritesDepth;
 	HDepthBuffer ownDepthBuffer;
+	// Blurred SSAO from AmbientOcclusionBlurPass, multiplied into the ambient term
+	HTexture ambientOcclusionTexture;
 };

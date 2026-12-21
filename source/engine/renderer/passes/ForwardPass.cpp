@@ -64,6 +64,7 @@ void ForwardPass::ConfigurePipelineState()
 	builder.AddCBV(4, D3D12_SHADER_VISIBILITY_PIXEL); // CBV b4 (debug settings)
 	builder.AddConstants(4, 5, 0, D3D12_SHADER_VISIBILITY_PIXEL); // Root Constants @ b5 (camera position)
 	builder.AddConstants(4, 6, 0, D3D12_SHADER_VISIBILITY_PIXEL); // Root Constants @ b6 (material)
+	builder.AddSRVTable(2, 1, D3D12_SHADER_VISIBILITY_PIXEL); // [10] SRV t2 (ambient occlusion), added last so indices 0-9 don't move
 	rootSignature = renderContext.CreateRootSignature(builder);
 
 	int viewportWidth = 0;
@@ -96,6 +97,10 @@ void ForwardPass::Initialize()
 	const auto depthDesc = renderContext.GetTexture(renderContext.GetTexture(renderContext.GetSceneDepthBuffer()))->GetResource()->GetDesc();
 	assert(colorDesc.Width == depthDesc.Width && colorDesc.Height == depthDesc.Height && "Forward target and scene depth sizes differ");
 	(void)colorDesc; (void)depthDesc; // unused when asserts are compiled out
+
+	// AmbientOcclusionBlurPass comes earlier in the graph, so its texture exists by now
+	ambientOcclusionTexture = renderContext.GetTexture("RT_AmbientOcclusion");
+	assert(ambientOcclusionTexture.IsValid() && "Forward needs AmbientOcclusionBlurPass before it");
 
 	// Second PSO with the default depth state (LESS, writes on) for when the prepass is off
 	pipelineStateWritesDepth = renderContext.CreatePipelineState(&deviceContext, rootSignature, vertexShader, pixelShader,
@@ -192,6 +197,9 @@ void ForwardPass::Execute()
 	{
 		renderContext.BindTextureSRV(commandList, shadowMapTexture, 5);
 	}
+	// Read by the pixel shader this time, hence PIXEL_SHADER_RESOURCE (the AO passes used NON_PIXEL)
+	renderContext.TransitionTo(commandList, ambientOcclusionTexture, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+	renderContext.BindTextureSRV(commandList, ambientOcclusionTexture, 10);
 
 	const auto& items = renderContext.GetRenderItems();
 	for (const RenderItem& item : items)
@@ -207,6 +215,8 @@ void ForwardPass::Execute()
 		renderContext.BindTexture(commandList, item.texture, 3);
 		renderContext.DrawMesh(commandList, item.mesh);
 	}
+
+	renderContext.TransitionBack(commandList, ambientOcclusionTexture);
 }
 
 void ForwardPass::PostSubmit()
