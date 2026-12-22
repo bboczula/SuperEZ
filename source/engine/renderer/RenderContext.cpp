@@ -306,6 +306,27 @@ void RenderContext::GetSceneViewportSize(int& width, int& height) const
 #endif
 }
 
+HTexture RenderContext::CreateSsaoTexture(const char* name)
+{
+	int width = 0;
+	int height = 0;
+	GetSceneViewportSize(width, height);
+
+	TextureCreateDesc desc;
+	desc.width = width;
+	desc.height = height;
+	desc.format = DXGI_FORMAT_R8_UNORM;
+	desc.name = name;
+	desc.createUav = true;
+	desc.createRtv = true;
+	desc.staticSrv = true;
+	desc.staticUav = true;
+	desc.lifeSpan = APP;
+	const HTexture texture = CreateEmptyTexture(desc);
+	CreateRenderTarget(name, texture);
+	return texture;
+}
+
 HDepthBuffer RenderContext::CreateDepthBuffer()
 {
 	OutputDebugString(L"CreateDepthBuffer\n");

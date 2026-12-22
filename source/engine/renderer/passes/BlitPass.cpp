@@ -21,6 +21,8 @@ namespace
 		{
 		case DXGI_FORMAT_R8G8B8A8_UNORM: return "R8G8B8A8_UNORM";
 		case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB: return "R8G8B8A8_UNORM_SRGB";
+		case DXGI_FORMAT_R16G16B16A16_FLOAT: return "R16G16B16A16_FLOAT";
+		case DXGI_FORMAT_R8_UNORM: return "R8_UNORM";
 		case DXGI_FORMAT_R32_FLOAT: return "R32_FLOAT";
 		case DXGI_FORMAT_R32_UINT: return "R32_UINT";
 		case DXGI_FORMAT_R32G32_UINT: return "R32G32_UINT";
@@ -36,7 +38,7 @@ namespace
 		{
 		case 0: return "Color";
 		case 1: return "Object IDs (uint)";
-		case 2: return "Depth (grayscale)";
+		case 2: return "Red channel (grayscale)";
 		case 3: return "Object IDs (uint bits in float)";
 		default: return "<unknown>";
 		}
@@ -44,7 +46,13 @@ namespace
 
 	UINT BytesPerPixel(DXGI_FORMAT format)
 	{
-		return format == DXGI_FORMAT_R32G32_UINT ? 8 : 4;
+		switch (format)
+		{
+		case DXGI_FORMAT_R16G16B16A16_FLOAT:
+		case DXGI_FORMAT_R32G32_UINT: return 8;
+		case DXGI_FORMAT_R8_UNORM: return 1;
+		default: return 4;
+		}
 	}
 }
 
@@ -154,6 +162,11 @@ void BlitPass::RegisterSettings(RenderPassSettings& settings)
 			// passes like Selection write raw uint IDs into it (readback picking
 			// reinterprets the bytes, which is why picking works). Bitcast back.
 			source.mode = VisualizationMode::UintBitcast;
+		}
+		else if (format == DXGI_FORMAT_R8_UNORM)
+		{
+			// One channel (SSAO visibility): grayscale instead of shades of red
+			source.mode = VisualizationMode::Depth;
 		}
 		else
 		{

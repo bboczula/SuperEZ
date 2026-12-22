@@ -55,6 +55,20 @@ struct SunlightViewProjection
 	DirectX::SimpleMath::Matrix viewProjection = DirectX::SimpleMath::Matrix::Identity;
 };
 
+// Shared by SsaoPass (owns the UI), SsaoBlurPass and ForwardPass
+struct SsaoSettings
+{
+	bool enabled = true;
+	bool blur = true;
+	bool showVisibility = false;
+	float radiusPercent = 4.0f; // of the scene radius, so one default fits a chess board and a courtyard
+	float biasPercent = 2.0f;   // of the AO radius
+	float power = 1.5f;         // applied in Forward; 1 = visibility exactly as measured
+	// Worked out by SsaoPass::Update every frame
+	bool active = false;
+	float radius = 0.0f; // scene units
+};
+
 struct TextureCreateDesc
 {
 public:
@@ -171,6 +185,9 @@ public:
 	// Set by NormalsAndDepthPrePass from its "Use depth prepass" setting, read by ForwardPass
 	void SetDepthPrepassEnabled(bool enabled) { depthPrepassEnabled = enabled; }
 	bool IsDepthPrepassEnabled() const { return depthPrepassEnabled; }
+	SsaoSettings& GetSsaoSettings() { return ssaoSettings; }
+	// Scene-sized R8 visibility texture. Also registered as a render target, so Blit can show it.
+	HTexture CreateSsaoTexture(const char* name);
 	// Size of the 3D scene image (Forward's colour target, the prepass targets and the scene depth).
 	// Single source of truth: every scene-sized texture must use this.
 	void GetSceneViewportSize(int& width, int& height) const;
@@ -309,6 +326,7 @@ private:
 	HTexture shadowMapTexture;
 	HDepthBuffer sceneDepthBuffer;
 	bool depthPrepassEnabled = true;
+	SsaoSettings ssaoSettings;
 private:
 	uint32_t currentSelectedObjectID = ~0u; // ~0u == invalid ID (aka nothing selected)
 	bool wasObjectSeleced = false;
