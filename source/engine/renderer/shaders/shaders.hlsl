@@ -3,6 +3,7 @@
 SamplerState LinearSampler : register(s0);
 Texture2D myTexture : register(t0);
 Texture2D shadowMap : register(t1);
+Texture2D<float> ambientVisibility : register(t2); // from SSAO, same size as the render target
 
 cbuffer CameraData : register(b0)
 {
@@ -49,6 +50,13 @@ cbuffer MaterialData : register(b6)
     float materialSpecularStrength;
     float materialShininess;
     float materialPadding;
+};
+
+cbuffer SsaoData : register(b7)
+{
+    uint ssaoEnabled;
+    uint ssaoShowVisibility;
+    float ssaoPower;
 };
 
 struct VSInput
@@ -156,6 +164,17 @@ float4 PSMain(PSInput input) : SV_TARGET
         return float4(GetTintedMipDebugColor(albedo.rgb, GetSelectedMipLevel(myTexture, LinearSampler, uv)), albedo.a);
     }
 
+    // How much of the surrounding light reaches this pixel. Stays 1 when SSAO is off.
+    float visibility = 1.0f;
+    if (ssaoEnabled != 0)
+    {
+        visibility = pow(ambientVisibility.Load(int3(input.position.xy, 0)), ssaoPower);
+    }
+    if (ssaoShowVisibility != 0)
+    {
+        return float4(visibility.xxx, 1.0f);
+    }
+
     float3 normal = normalize(input.worldNormal);
     float3 lightDir = -normalize(lightDirection.xyz);
     float3 viewDir = normalize(cameraPosition.xyz - input.worldPosition);
@@ -177,7 +196,8 @@ float4 PSMain(PSInput input) : SV_TARGET
     float specular = pow(saturate(dot(normal, halfVector)), materialShininess);
     specular *= materialSpecularStrength * step(0.00001f, lightFacing);
 
-    float3 ambientLight = albedo.rgb * lightColor.xyz * ambientStrength;
+    // Only the ambient term: the sun has its own visibility test, the shadow map
+    float3 ambientLight = albedo.rgb * lightColor.xyz * ambientStrength * visibility;
     float3 directLight = albedo.rgb * lightColor.xyz * diffuse * shadowVisibility;
     float3 specularLight = lightColor.xyz * specular * shadowVisibility;
     return float4(ambientLight + directLight + specularLight, albedo.a);

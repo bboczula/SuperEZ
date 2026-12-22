@@ -64,6 +64,8 @@ void ForwardPass::ConfigurePipelineState()
 	builder.AddCBV(4, D3D12_SHADER_VISIBILITY_PIXEL); // CBV b4 (debug settings)
 	builder.AddConstants(4, 5, 0, D3D12_SHADER_VISIBILITY_PIXEL); // Root Constants @ b5 (camera position)
 	builder.AddConstants(4, 6, 0, D3D12_SHADER_VISIBILITY_PIXEL); // Root Constants @ b6 (material)
+	builder.AddSRVTable(2, 1, D3D12_SHADER_VISIBILITY_PIXEL); // [10] SRV t2 (ambient visibility)
+	builder.AddConstants(3, 7, 0, D3D12_SHADER_VISIBILITY_PIXEL); // [11] Root Constants @ b7 (SSAO)
 	rootSignature = renderContext.CreateRootSignature(builder);
 
 	int viewportWidth = 0;
@@ -193,6 +195,14 @@ void ForwardPass::Execute()
 		renderContext.BindTextureSRV(commandList, shadowMapTexture, 5);
 	}
 
+	const SsaoSettings& ssao = renderContext.GetSsaoSettings();
+	const HTexture visibilityTexture = renderContext.GetTexture(ssao.blur ? "RT_SsaoBlurred" : "RT_SsaoRaw");
+	const struct { UINT enabled; UINT showVisibility; float power; } ssaoConstants =
+		{ ssao.active ? 1u : 0u, ssao.showVisibility ? 1u : 0u, ssao.power };
+	renderContext.TransitionTo(commandList, visibilityTexture, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+	renderContext.BindTextureSRV(commandList, visibilityTexture, 10);
+	renderContext.SetInlineConstants(commandList, ssaoConstants, 11);
+
 	const auto& items = renderContext.GetRenderItems();
 	for (const RenderItem& item : items)
 	{
@@ -207,6 +217,7 @@ void ForwardPass::Execute()
 		renderContext.BindTexture(commandList, item.texture, 3);
 		renderContext.DrawMesh(commandList, item.mesh);
 	}
+	renderContext.TransitionBack(commandList, visibilityTexture);
 }
 
 void ForwardPass::PostSubmit()
