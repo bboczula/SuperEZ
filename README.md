@@ -28,7 +28,7 @@ https://github.com/user-attachments/assets/4bb6d7aa-6908-4506-8723-eba0abe64d08
 - Much Faster Scene Loading
   - Switched to AssetSuite 2.0, with a multithreaded OBJ decoder
   - Geometry now lives in the GPU memory, which makes big scenes render faster
-  - San Miguel (10M triangles) now loads in about 8 s instead of 62 s in the Editor
+  - San Miguel (10M triangles) now loads in about 9 s instead of 62 s in the Editor
 - Profiling and Debugging
   - Added Tracy profiler support to the Editor build
   - FPS and frame time are now visible in the Editor status bar and in the game window title
