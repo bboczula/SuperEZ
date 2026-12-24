@@ -56,3 +56,7 @@ The executables load scenes from an `assets` folder in the directory they run fr
 - [Handling Textures](docs/handling-textures.md)
 - [Functional Specification](docs/functional-specification/README.md)
 - [Asset Import Pipeline](docs/asset-import-pipeline.md)
+
+## Credits
+
+The Sponza scene is based on the model by Marko Dabrovic (2002). It is not covered by this repository's MIT license.
