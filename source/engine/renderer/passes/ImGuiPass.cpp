@@ -5,6 +5,7 @@
 #include "../../bind/DescriptorHeap.h"
 #include "../../asset/Mesh.h"
 #include "../../engine/camera/Camera.h"
+#include "../../engine/camera/CameraMove.h"
 #include "../../engine/Engine.h"
 #include "../../engine/states/EngineCommandQueue.h"
 #include "../../bind/CommandList.h"
@@ -24,6 +25,7 @@ extern DeviceContext deviceContext;
 extern RenderContext renderContext;
 extern Coordinator* editorCoordinator;
 extern Engine* editorEngine;
+extern CameraMove cameraMove;
 
 namespace
 {
@@ -290,6 +292,10 @@ void ImGuiPass::Execute()
 			if (ImGui::MenuItem("Render Pass Settings")) {
 				ImGui::SetWindowFocus("Render Pass Settings");
 			}
+			if (ImGui::MenuItem("Camera Move")) {
+				ImGui::SetWindowCollapsed("Camera Move", false);
+				ImGui::SetWindowFocus("Camera Move");
+			}
 			ImGui::EndMenu();
 		}
 
@@ -401,7 +407,8 @@ void ImGuiPass::Execute()
 
 	ImGui::SetNextWindowPos(viewport_pos, ImGuiCond_Always);
 	ImGui::SetNextWindowSize(viewport_size, ImGuiCond_Always);
-	ImGui::Begin("Viewport");
+	// Clicking the scene must not hide the floating windows behind it
+	ImGui::Begin("Viewport", nullptr, ImGuiWindowFlags_NoBringToFrontOnFocus);
 
 	// When the debug RT viewer is active (Render Pass Settings -> Blit -> Source),
 	// show the visualized texture in the viewport instead of the scene.
@@ -435,7 +442,8 @@ void ImGuiPass::Execute()
 		const ImVec2 imagePosition = ImGui::GetCursorScreenPos();
 		const ImVec2 mainPosition = ImGui::GetMainViewport()->Pos;
 		renderContext.SetEditorViewport(imagePosition.x - mainPosition.x, imagePosition.y - mainPosition.y,
-			fitted.x, fitted.y, !renderContext.IsDebugViewActive());
+			fitted.x, fitted.y, !renderContext.IsDebugViewActive() &&
+			ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)); // not through a floating window
 		ImGui::Image(textureID, fitted);
 	}
 	else
@@ -450,6 +458,7 @@ void ImGuiPass::Execute()
 	{
 		DrawRenderPassSettingsWindow(settings);
 	}
+	DrawCameraMoveWindow();
 
 	ImGui::SetNextWindowPos(ImVec2(0, ImGui::GetIO().DisplaySize.y - 25));
 	ImGui::SetNextWindowSize(ImVec2(ImGui::GetIO().DisplaySize.x, 25));
@@ -835,6 +844,105 @@ void ImGuiPass::SaveSceneToXml(const std::filesystem::path& path)
 
 	std::ofstream out(path, std::ios::binary);
 	out << printer.CStr();
+}
+
+void ImGuiPass::DrawCameraMoveWindow()
+{
+	ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x - 400.0f, 60.0f), ImGuiCond_FirstUseEver);
+	// Grows as A and B are set, so that Play is never cut off
+	if (!ImGui::Begin("Camera Move", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+	{
+		ImGui::End();
+		return;
+	}
+
+	const float itemWidth = 230.0f;
+	ImGui::PushItemWidth(itemWidth);
+	bool save = false;
+	bool free = cameraMove.IsFree();
+	if (ImGui::Checkbox("Free camera", &free))
+	{
+		cameraMove.SetFree(free);
+	}
+	ImGui::SetItemTooltip("Fly with WASD and right-drag even when the game sets the camera itself.\nSwitch it off to give the camera back to the game.");
+
+	const auto drawPoint = [&save](const char* label, CameraPose& pose, bool& isSet)
+	{
+		ImGui::PushID(label);
+		ImGui::SeparatorText(label);
+		ImGui::BeginDisabled(cameraMove.IsPlaying());
+		if (ImGui::Button("Set from view"))
+		{
+			pose = cameraMove.GetCurrentPose();
+			isSet = true;
+			save = true;
+		}
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		ImGui::BeginDisabled(!isSet);
+		if (ImGui::Button("Go there"))
+		{
+			cameraMove.GoTo(pose);
+		}
+		ImGui::EndDisabled();
+		if (isSet)
+		{
+			ImGui::DragFloat3("Position", &pose.position.x, 0.01f);
+			save |= ImGui::IsItemDeactivatedAfterEdit();
+			float degrees[2] = { DirectX::XMConvertToDegrees(pose.pitch), DirectX::XMConvertToDegrees(pose.yaw) };
+			if (ImGui::DragFloat2("Pitch, yaw", degrees, 0.1f))
+			{
+				pose.pitch = DirectX::XMConvertToRadians(degrees[0]);
+				pose.yaw = DirectX::XMConvertToRadians(degrees[1]);
+			}
+			save |= ImGui::IsItemDeactivatedAfterEdit();
+		}
+		else
+		{
+			ImGui::TextDisabled("Not set");
+		}
+		ImGui::PopID();
+	};
+	drawPoint("A (start)", cameraMove.from, cameraMove.hasFrom);
+	drawPoint("B (end)", cameraMove.to, cameraMove.hasTo);
+
+	ImGui::SeparatorText("Move");
+	const ImGuiSliderFlags clamp = ImGuiSliderFlags_AlwaysClamp;
+	ImGui::DragFloat("Speed (units/s)", &cameraMove.speed, 0.01f, 0.01f, 1000.0f, "%.2f", clamp);
+	save |= ImGui::IsItemDeactivatedAfterEdit();
+	ImGui::DragFloat("Ease in/out (s)", &cameraMove.rampSeconds, 0.01f, 0.0f, 10.0f, "%.2f", clamp);
+	ImGui::SetItemTooltip("How long it takes to get up to speed, and to slow down again. 0 starts and stops at once.");
+	save |= ImGui::IsItemDeactivatedAfterEdit();
+	ImGui::DragFloat("Wait at A (s)", &cameraMove.delaySeconds, 0.01f, 0.0f, 60.0f, "%.2f", clamp);
+	save |= ImGui::IsItemDeactivatedAfterEdit();
+
+	ImGui::BeginDisabled(!cameraMove.CanPlay());
+	if (ImGui::Button(cameraMove.IsPlaying() ? "Stop (F9)" : "Play (F9)", ImVec2(itemWidth, 0.0f)))
+	{
+		if (cameraMove.IsPlaying())
+			cameraMove.Stop();
+		else
+			cameraMove.Play();
+	}
+	ImGui::EndDisabled();
+
+	if (!cameraMove.CanPlay())
+		ImGui::TextDisabled("Set A and B first.");
+	else if (cameraMove.HasArrived())
+		ImGui::TextUnformatted("Waiting at B until you stop it.");
+	else
+		ImGui::Text("Travels for %.1f s.", cameraMove.GetTravelSeconds());
+
+	if (save)
+	{
+		cameraMoveSaveFailed = !cameraMove.Save();
+	}
+	if (cameraMoveSaveFailed)
+	{
+		ImGui::TextUnformatted("Could not save camera_move.xml next to the scene.");
+	}
+	ImGui::PopItemWidth();
+	ImGui::End();
 }
 
 void ImGuiPass::DrawRenderPassSettingsWindow(RenderPassSettings* settings)

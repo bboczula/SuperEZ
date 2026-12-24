@@ -25,6 +25,8 @@
 #include "ECSTypes.h"
 #include "EngineAssets.h"
 
+#include "camera/CameraMove.h"
+
 #include "states/EngineCommandQueue.h"
 #include "states/StartupState.h"
 #include "states/LoadAssetsState.h"
@@ -43,6 +45,7 @@ EngineAssets engineAssets;
 RenderGraph renderGraph(engineAssets);
 Subject<WinMessageEvent> winMessageSubject;
 RawInput rawInput;
+CameraMove cameraMove;
 CursorInput cursorInput;
 ImGuiHandler imGuiHandler;
 Coordinator* editorCoordinator = nullptr;
@@ -925,8 +928,22 @@ void Engine::ProcessSingleFrame()
 #if !IS_EDITOR
 	UpdateWindowTitleWithFrameRate(frameTime.unscaledDt);
 #endif
+	// F9 plays the scene's camera move, or stops it. Works in every build.
+	static bool wasToggled = false;
+	const bool toggled = rawInput.WasKeyDown(VK_F9);
+	if (toggled && !wasToggled)
+	{
+		if (cameraMove.IsPlaying())
+			cameraMove.Stop();
+		else
+			cameraMove.Play();
+	}
+	wasToggled = toggled;
+
+	cameraMove.BeforeGameUpdate();
 	game->OnUpdate(frameTime);
 	sceneService->Update(frameTime.dt);
+	cameraMove.AfterGameUpdate(static_cast<float>(frameTime.unscaledDt));
 
 	SynchronizeRenderWorld();
 	Tick();
@@ -980,6 +997,11 @@ void Engine::LoadSceneAssets(std::string sceneName)
 	};
 	ProcessScene(gameObjects, cameras, sunlights, sceneData);
 	LoadAssets(gameObjects, cameras, sunlights, sceneData.currentPath);
+
+	cameraMove.Load(std::filesystem::current_path() / "assets" / sceneName);
+	// --play-camera-move starts it right after loading, without a key press
+	if (wcsstr(GetCommandLineW(), L"--play-camera-move"))
+		cameraMove.Play();
 }
 
 void Engine::LoadEngineAssets()
@@ -1023,6 +1045,7 @@ void Engine::UnloadSceneAssets()
 	libraryTextureAssignments.clear();
 	meshLibraryGroups.clear();
 	meshLibraryError.clear();
+	cameraMove.Reset();
 	sceneService->Reset();
 	mCoordinator.Reset();
 	renderContext.UnloadAssets();

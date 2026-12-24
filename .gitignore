@@ -405,3 +405,6 @@ NetrwTreeListing*/
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# Demo games: local experiments, kept out of the repository
+/demos/

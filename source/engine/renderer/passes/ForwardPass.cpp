@@ -7,17 +7,20 @@
 #include "../../engine/camera/Camera.h"
 #include "../../engine/camera/Orbit.h"
 #include "../../engine/camera/Free.h"
+#include "../../engine/camera/CameraMove.h"
 #include "../../engine/input/RawInput.h"
 #include "../../bind/RootSignatureBuilder.h"
 #include "../../externals/SimpleMath/SimpleMath.cpp"
 
 #include <pix3.h>
+#include <imgui.h>
 #include <assert.h>
 
 extern DeviceContext deviceContext;
 extern RenderContext renderContext;
 extern WindowContext windowContext;
 extern RawInput rawInput;
+extern CameraMove cameraMove;
 
 ForwardPass::ForwardPass() : RenderPass(L"Forward", L"shaders.hlsl", Type::Graphics)
 {
@@ -110,6 +113,19 @@ void ForwardPass::Initialize()
 void ForwardPass::Update()
 {
 	renderContext.SetLinearColorEnabled(useLinearLighting);
+
+	// Keep the recorded path clean: no flying while a camera move plays
+	if (cameraMove.IsPlaying())
+	{
+		return;
+	}
+#if IS_EDITOR
+	// Numbers typed into an editor field must not move the camera (numpad 1, 3 and 7 would)
+	if (ImGui::GetIO().WantTextInput)
+	{
+		return;
+	}
+#endif
 
 	if (rawInput.IsKeyDown(VK_NUMPAD1) || rawInput.IsKeyDown(VK_NUMPAD3) || rawInput.IsKeyDown(VK_NUMPAD7))
 	{
