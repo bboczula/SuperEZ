@@ -3,7 +3,7 @@
 
 ## Demo
 
-https://github.com/user-attachments/assets/8c5c7f4a-9713-4019-b3f9-e112971c820b
+https://github.com/user-attachments/assets/4bb6d7aa-6908-4506-8723-eba0abe64d08
 
 ## Release Notes
 - Screen Space Ambient Occlusion
