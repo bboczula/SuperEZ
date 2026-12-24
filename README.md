@@ -48,6 +48,8 @@ git submodule init
 git submodule update
 ```
 
+The executables load scenes from an `assets` folder in the directory they run from, so copy the `assets` folder from the repository to `bin/Debug`, `bin/Release` and `bin/Final`. Do this before building Editor, because the Editor build copies its assets from `bin/Debug/assets`.
+
 ## Documentation
 
 - [Handling Geometry](docs/handling-geometry.md)
