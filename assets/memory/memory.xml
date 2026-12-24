@@ -1,0 +1,117 @@
+<Scene>
+    <Camera name="MainCamera">
+        <Position x="2.7636339664459229" y="7.587925910949707" z="-0.65875303745269775"/>
+        <Rotation pitch="1.3777811527252197" yaw="3.1382548809051514" roll="0"/>
+    </Camera>
+    <Sunlight name="Sun" enabled="true">
+        <Direction x="-0.5" y="-1" z="-0.30000001192092896"/>
+        <Color r="1" g="1" b="1"/>
+        <Lighting ambient="0.34999999403953552" diffuse="0.89999997615814209" shadowBias="0.0010000000474974513" shadowSlopeBias="0.0020000000949949026"/>
+    </Sunlight>
+    <MeshLibrary file="memory.obj"/>
+    <GameObject name="tile_dog_1" mesh="tile_dog_1_Mesh" texture="tile_back_leaf_dog.bmp">
+        <Position x="0.5" y="0" z="-0.5"/>
+        <Rotation x="0" y="0" z="0"/>
+        <Scale x="1" y="1" z="1"/>
+    </GameObject>
+    <GameObject name="table" mesh="table_Mesh" texture="table_albedo.bmp">
+        <Position x="0" y="0" z="0"/>
+        <Rotation x="0" y="0" z="0"/>
+        <Scale x="1" y="1" z="1"/>
+    </GameObject>
+    <GameObject name="tile_dog_2" mesh="tile_dog_2_Mesh" texture="tile_back_leaf_dog.bmp">
+        <Position x="1.7000000476837158" y="0" z="-4.1000003814697266"/>
+        <Rotation x="0" y="0" z="0"/>
+        <Scale x="1" y="1" z="1"/>
+    </GameObject>
+    <GameObject name="tile_cat_1" mesh="tile_cat_1_Mesh" texture="tile_back_leaf_cat.bmp">
+        <Position x="0.5" y="0" z="-2.9000000953674316"/>
+        <Rotation x="0" y="0" z="0"/>
+        <Scale x="1" y="1" z="1"/>
+    </GameObject>
+    <GameObject name="tile_cat_2" mesh="tile_cat_2_Mesh" texture="tile_back_leaf_cat.bmp">
+        <Position x="5.3000001907348633" y="0" z="-1.7000000476837158"/>
+        <Rotation x="0" y="0" z="0"/>
+        <Scale x="1" y="1" z="1"/>
+    </GameObject>
+    <GameObject name="tile_bear_1" mesh="tile_bear_1_Mesh" texture="tile_back_leaf_bear.bmp">
+        <Position x="2.9000000953674316" y="0" z="-1.7000000476837158"/>
+        <Rotation x="0" y="0" z="0"/>
+        <Scale x="1" y="1" z="1"/>
+    </GameObject>
+    <GameObject name="tile_bear_2" mesh="tile_bear_2_Mesh" texture="tile_back_leaf_bear.bmp">
+        <Position x="4.1000003814697266" y="0" z="-1.7000000476837158"/>
+        <Rotation x="0" y="0" z="0"/>
+        <Scale x="1" y="1" z="1"/>
+    </GameObject>
+    <GameObject name="tile_bird_1" mesh="tile_bird_1_Mesh" texture="tile_back_leaf_bird.bmp">
+        <Position x="2.9000000953674316" y="0" z="-0.5"/>
+        <Rotation x="0" y="0" z="0"/>
+        <Scale x="1" y="1" z="1"/>
+    </GameObject>
+    <GameObject name="tile_bird_2" mesh="tile_bird_2_Mesh" texture="tile_back_leaf_bird.bmp">
+        <Position x="2.9000000953674316" y="0" z="-4.1000003814697266"/>
+        <Rotation x="0" y="0" z="0"/>
+        <Scale x="1" y="1" z="1"/>
+    </GameObject>
+    <GameObject name="tile_capybara_1" mesh="tile_capybara_1_Mesh" texture="tile_back_leaf_capybara.bmp">
+        <Position x="2.9000000953674316" y="0" z="-2.9000000953674316"/>
+        <Rotation x="0" y="0" z="0"/>
+        <Scale x="1" y="1" z="1"/>
+    </GameObject>
+    <GameObject name="tile_capybara_2" mesh="tile_capybara_2_Mesh" texture="tile_back_leaf_capybara.bmp">
+        <Position x="4.1000003814697266" y="0" z="-2.9000000953674316"/>
+        <Rotation x="0" y="0" z="0"/>
+        <Scale x="1" y="1" z="1"/>
+    </GameObject>
+    <GameObject name="tile_frog_1" mesh="tile_frog_1_Mesh" texture="tile_back_leaf_frog.bmp">
+        <Position x="4.1000003814697266" y="0" z="-0.5"/>
+        <Rotation x="0" y="0" z="0"/>
+        <Scale x="1" y="1" z="1"/>
+    </GameObject>
+    <GameObject name="tile_frog_2" mesh="tile_frog_2_Mesh" texture="tile_back_leaf_frog.bmp">
+        <Position x="1.7000000476837158" y="0" z="-1.7000000476837158"/>
+        <Rotation x="0" y="0" z="0"/>
+        <Scale x="1" y="1" z="1"/>
+    </GameObject>
+    <GameObject name="tile_giraffe_1" mesh="tile_giraffe_1_Mesh" texture="tile_back_leaf_giraffe.bmp">
+        <Position x="0.5" y="0" z="-1.7000000476837158"/>
+        <Rotation x="0" y="0" z="0"/>
+        <Scale x="1" y="1" z="1"/>
+    </GameObject>
+    <GameObject name="tile_giraffe_2" mesh="tile_giraffe_2_Mesh" texture="tile_back_leaf_giraffe.bmp">
+        <Position x="0.5" y="0" z="-4.1000003814697266"/>
+        <Rotation x="0" y="0" z="0"/>
+        <Scale x="1" y="1" z="1"/>
+    </GameObject>
+    <GameObject name="tile_lion_1" mesh="tile_lion_1_Mesh" texture="tile_back_leaf_lion.bmp">
+        <Position x="5.3000001907348633" y="0" z="-4.1000003814697266"/>
+        <Rotation x="0" y="0" z="0"/>
+        <Scale x="1" y="1" z="1"/>
+    </GameObject>
+    <GameObject name="tile_lion_2" mesh="tile_lion_2_Mesh" texture="tile_back_leaf_lion.bmp">
+        <Position x="1.7000000476837158" y="0" z="-0.5"/>
+        <Rotation x="0" y="0" z="0"/>
+        <Scale x="1" y="1" z="1"/>
+    </GameObject>
+    <GameObject name="tile_snake_1" mesh="tile_snake_1_Mesh" texture="tile_back_leaf_snake.bmp">
+        <Position x="5.3000001907348633" y="0" z="-2.9000000953674316"/>
+        <Rotation x="0" y="0" z="0"/>
+        <Scale x="1" y="1" z="1"/>
+    </GameObject>
+    <GameObject name="tile_snake_2" mesh="tile_snake_2_Mesh" texture="tile_back_leaf_snake.bmp">
+        <Position x="1.7000000476837158" y="0.5" z="-2.9000000953674316"/>
+        <Rotation x="0" y="0" z="3.1415927410125732"/>
+        <Scale x="1" y="1" z="1"/>
+    </GameObject>
+    <GameObject name="tile_tiger_1" mesh="tile_tiger_1_Mesh" texture="tile_back_leaf_tiger.bmp">
+        <Position x="4.1000003814697266" y="0" z="-4.1000003814697266"/>
+        <Rotation x="0" y="0" z="0"/>
+        <Scale x="1" y="1" z="1"/>
+    </GameObject>
+    <GameObject name="tile_tiger_2" mesh="tile_tiger_2_Mesh" texture="tile_back_leaf_tiger.bmp">
+        <Position x="5.3000001907348633" y="0" z="-0.5"/>
+        <Rotation x="0" y="0" z="0"/>
+        <Scale x="1" y="1" z="1"/>
+    </GameObject>
+</Scene>

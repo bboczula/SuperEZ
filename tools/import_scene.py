@@ -6,8 +6,9 @@ Produces bin/Editor/assets/<name>/ with:
                  one 'g <Object>_Mesh' group per object, v/vt/vn guaranteed)
   <name>.xml   - scene descriptor (auto-framed camera, sunlight, one
                  GameObject per mesh group)
-  *.bmp        - one 24-bit BMP per material (converted map_Kd, or a small
-                 solid-color texture baked from Kd)
+  *.bmp        - one 24-bit BMP per source image (tex_<image>.bmp, shared by
+                 every material using it) or per color-only material
+                 (mat_<material>.bmp, a small solid color baked from Kd)
 
 Stdlib only. See docs/asset-import-pipeline.md for the requirements.
 
@@ -24,6 +25,7 @@ import sys
 import tempfile
 import zipfile
 import zlib
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 FOV_DEGREES = 36.0      # Camera.h: fov = 36 deg vertical
@@ -252,10 +254,10 @@ def write_bmp(path, width, height, rgb_rows):
     padding = b"\x00" * (row_size - width * 3)
     pixel_data = bytearray()
     for row in reversed(rgb_rows):  # BMP is bottom-up
-        bgr = bytearray()
-        for x in range(width):
-            r, g, b = row[x * 3], row[x * 3 + 1], row[x * 3 + 2]
-            bgr += bytes((b, g, r))
+        bgr = bytearray(width * 3)
+        bgr[0::3] = row[2::3]
+        bgr[1::3] = row[1::3]
+        bgr[2::3] = row[0::3]
         pixel_data += bgr + padding
     file_size = 54 + len(pixel_data)
     header = struct.pack("<2sIHHI", b"BM", file_size, 0, 0, 54)
@@ -298,7 +300,7 @@ def decode_png(data):
         if ctype == b"IHDR":
             width, height, depth, color_type, _, _, interlace = \
                 struct.unpack(">IIBBBBB", chunk)
-            if depth != 8 or interlace != 0 or color_type not in (2, 3, 6):
+            if depth != 8 or interlace != 0 or color_type not in (0, 2, 3, 4, 6):
                 raise ValueError(
                     f"unsupported PNG (depth={depth}, color={color_type}, "
                     f"interlace={interlace})")
@@ -309,7 +311,7 @@ def decode_png(data):
         elif ctype == b"IEND":
             break
     raw = zlib.decompress(bytes(idat))
-    channels = {2: 3, 3: 1, 6: 4}[color_type]
+    channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[color_type]
     stride = width * channels
     rows = []
     previous = bytearray(stride)
@@ -348,9 +350,17 @@ def decode_png(data):
         if color_type == 2:
             rows.append(bytes(line))
         elif color_type == 6:
-            rgb = bytearray()
-            for x in range(width):
-                rgb += line[x * 4:x * 4 + 3]
+            rgb = bytearray(width * 3)
+            rgb[0::3] = line[0::4]
+            rgb[1::3] = line[1::4]
+            rgb[2::3] = line[2::4]
+            rows.append(bytes(rgb))
+        elif color_type in (0, 4):  # grayscale, grayscale + alpha
+            gray = line[0::channels]
+            rgb = bytearray(width * 3)
+            rgb[0::3] = gray
+            rgb[1::3] = gray
+            rgb[2::3] = gray
             rows.append(bytes(rgb))
         else:  # palette
             rgb = bytearray()
@@ -377,6 +387,13 @@ def convert_texture(source, destination, report):
         return True
     report.warn(f"Unsupported texture format: {source.name}")
     return False
+
+
+def convert_texture_job(source, destination):
+    """Process-pool worker: returns the warnings convert_texture produced."""
+    report = Report()
+    ok = convert_texture(source, destination, report)
+    return ok, report.warnings
 
 
 # --------------------------------------------------------------------------
@@ -646,6 +663,9 @@ def main():
         for _, mesh_name, _, triangles in groups:
             group_had_missing_uv = False
             for f_index, tri in enumerate(triangles):
+                if None not in tri[0] and None not in tri[1] \
+                        and None not in tri[2]:
+                    continue  # the common case: nothing to generate
                 fixed = list(tri)
                 for c_index, (vi, ti, ni) in enumerate(fixed):
                     if ti is None:
@@ -681,9 +701,14 @@ def main():
                 f"farPlane={FAR_PLANE:.0f} - camera pulled in closer than "
                 f"ideal; consider --scale {suggested:.3f}")
 
-        # textures: one BMP per material actually used
+        # textures: one BMP per source image (materials that share a map_Kd
+        # share the BMP, which the engine then uploads once), or one baked
+        # solid-color BMP per color-only material
         scene_dir.mkdir(parents=True, exist_ok=True)
         group_textures = {}
+        image_textures = {}     # resolved source image -> output filename
+        conversions = []        # (material, source, filename) to convert
+        taken_files = set()
         baked = converted = 0
         for _, _, material, _ in groups:
             if material in group_textures:
@@ -701,7 +726,8 @@ def main():
                                args.texture_size)
                 baked += 1
             elif info["map_kd"]:
-                source = source_dir / info["map_kd"]
+                # MTL files written on Windows use backslash separators
+                source = source_dir / info["map_kd"].replace("\\", "/")
                 already_in_place = (
                     source.exists()
                     and source.suffix.lower() == ".bmp"
@@ -713,21 +739,42 @@ def main():
                     group_textures[material] = source.name
                     converted += 1
                     continue
-                if source.exists() and convert_texture(
-                        source, scene_dir / filename, report):
-                    converted += 1
-                else:
-                    if not source.exists():
-                        report.warn(f"map_Kd not found: {info['map_kd']} -"
-                                    f" baked solid color instead")
+                if not source.exists():
+                    report.warn(f"map_Kd not found: {info['map_kd']} -"
+                                f" baked solid color instead")
                     bake_solid_bmp(scene_dir / filename, info["kd"],
                                    args.texture_size)
                     baked += 1
+                else:
+                    key = source.resolve()
+                    if key not in image_textures:
+                        image_textures[key] = unique_name(
+                            f"tex_{sanitize(source.stem)}", taken_files) + ".bmp"
+                        conversions.append((material, source, image_textures[key]))
+                    filename = image_textures[key]
             else:
                 bake_solid_bmp(scene_dir / filename, info["kd"],
                                args.texture_size)
                 baked += 1
             group_textures[material] = filename
+
+        # PNG decoding is pure Python, so convert the images in parallel
+        if conversions:
+            print(f"converting {len(conversions)} texture(s)...")
+            with ProcessPoolExecutor() as pool:
+                jobs = [pool.submit(convert_texture_job, source,
+                                    scene_dir / filename)
+                        for _, source, filename in conversions]
+                for (material, source, filename), job in zip(conversions, jobs):
+                    ok, warnings = job.result()
+                    report.warnings.extend(warnings)
+                    if ok:
+                        converted += 1
+                        continue
+                    # fall back to a solid color for every material using it
+                    bake_solid_bmp(scene_dir / filename,
+                                   materials[material]["kd"], args.texture_size)
+                    baked += 1
 
         # write outputs
         write_obj(scene_dir / f"{scene_name}.obj", scene_name,

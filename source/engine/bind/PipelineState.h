@@ -14,7 +14,8 @@ public:
 		Compute
 	};
 	void Create(const D3D12_INPUT_LAYOUT_DESC& inputLayoutDesc, ID3D12RootSignature* rootSignature,
-		const D3D12_SHADER_BYTECODE& vertexShader, const D3D12_SHADER_BYTECODE& pixelShader, DXGI_FORMAT renderTargetFrormat);
+		const D3D12_SHADER_BYTECODE& vertexShader, const D3D12_SHADER_BYTECODE& pixelShader, DXGI_FORMAT renderTargetFrormat,
+		bool depthReadOnly = false);
 	void CreateDepthOnly(const D3D12_INPUT_LAYOUT_DESC& inputLayoutDesc, ID3D12RootSignature* rootSignature,
 		const D3D12_SHADER_BYTECODE& vertexShader);
 	void Create(ID3D12RootSignature* rootSignature, const D3D12_SHADER_BYTECODE& computeShader);

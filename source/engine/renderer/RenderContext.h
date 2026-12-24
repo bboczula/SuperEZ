@@ -6,6 +6,7 @@
 #include "RenderItem.h"
 #include "../bind/CommandList.h"
 #include "../core/Texture.h"
+#include "ColorPipeline.h"
 
 #pragma comment(lib, "D3DCompiler.lib")
 
@@ -25,7 +26,8 @@ enum RenderTargetFormat
 {
 	RGB8_UNORM,
 	R32G32_UINT,
-	R32_UINT
+	R32_UINT,
+	RGBA16_FLOAT
 };
 
 struct SunlightConstants
@@ -45,7 +47,9 @@ struct DebugSettings
 	float shaderMipBias = 0.0f;
 	int visualizeSelectedMip = 0;
 	float mipVisualizationStrength = 0.75f;
-	float debugSettingsPadding[3] = {};
+	int useAmbientOcclusion = 1; // 0 = Forward uses AO = 1 (SSAO or the depth prepass is off)
+	int showAmbientOcclusionOnly = 0; // 1 = Forward outputs the AO as grey
+	float debugSettingsPadding[1] = {};
 };
 
 struct SunlightViewProjection
@@ -61,7 +65,8 @@ public:
 	UINT mipLevels = 1;
 	DXGI_FORMAT format = DXGI_FORMAT_R8G8B8A8_UNORM;
 	DXGI_FORMAT srvFormat = DXGI_FORMAT_UNKNOWN;
-	const CHAR* name = "Texture";
+	DXGI_FORMAT srgbSrvFormat = DXGI_FORMAT_UNKNOWN;
+	const CHAR* name = "UNNAMED_TEXTURE";
 
 	D3D12_HEAP_FLAGS heapFlags = D3D12_HEAP_FLAG_NONE;
 	D3D12_RESOURCE_STATES initialState = D3D12_RESOURCE_STATE_COMMON;
@@ -101,17 +106,43 @@ private:
 	}
 };
 
+struct EditorViewport
+{
+	float x = 0, y = 0, width = 0, height = 0;
+	bool pickable = false;
+};
+
+struct VertexBufferCreateDesc
+{
+	UINT numOfVertices = 0;
+	UINT numOfFloatsPerVertex = 0;
+	const CHAR* name = "UNNAMED_VERTEX_BUFFER";
+};
+
 class RenderContext
 {
 public:
+	// --- Key Functionality ---
+	HTexture CreateTexture(const TextureCreateDesc& desc, BYTE* data);
+	HVertexBuffer CreateVertexBuffer(const VertexBufferCreateDesc& desc, FLOAT* meshData);
+	// Vertex buffers live in GPU memory and are filled through a staging buffer.
+	// Copies are batched; this submits them and waits. Call it before drawing
+	// newly created buffers. releaseStaging frees the staging memory too.
+	void FlushUploads(bool releaseStaging = false);
+	// -------------------------
 	RenderContext();
+	const EditorViewport& GetEditorViewport() const { return editorViewport; }
+	void SetEditorViewport(float x, float y, float width, float height, bool pickable)
+	{
+		editorViewport = { x, y, width, height, pickable };
+	}
 	~RenderContext();
 	void CreateDescriptorHeap(DeviceContext* deviceContext);
 	void CreateRenderTargetFromBackBuffer(DeviceContext* deviceContext);
 	HRootSignature CreateRootSignature(RootSignatureBuilder& builder);
 	HShader CreateShader(LPCWSTR shaderFileName, LPCSTR entryPoint, LPCSTR shaderModel);
 	HPipelineState CreatePipelineState(DeviceContext* deviceContext, HRootSignature rootSignature, HShader vertexShader,
-		HShader pixelShader, HInputLayout inputLayout, HRenderTarget renderTarget);
+		HShader pixelShader, HInputLayout inputLayout, HRenderTarget renderTarget, bool depthReadOnly = false);
 	HPipelineState CreateDepthOnlyPipelineState(DeviceContext* deviceContext, HRootSignature rootSignature,
 		HShader vertexShader, HInputLayout inputLayout);
 	HPipelineState CreatePipelineState(DeviceContext* deviceContext, HRootSignature rootSignature, HShader computeShader);
@@ -137,16 +168,27 @@ public:
 	const SunlightViewProjection& GetSunlightViewProjection() const { return sunlightViewProjection; }
 	void SetShadowMapTexture(HTexture texture) { shadowMapTexture = texture; }
 	HTexture GetShadowMapTexture() const { return shadowMapTexture; }
-	void CreateRenderItem(const RenderItem& item);
+	void SetSceneDepthBuffer(HDepthBuffer depthBuffer) { sceneDepthBuffer = depthBuffer; }
+	HDepthBuffer GetSceneDepthBuffer() const { return sceneDepthBuffer; }
+	// Set by NormalsAndDepthPrePass from its "Use depth prepass" setting, read by ForwardPass
+	void SetDepthPrepassEnabled(bool enabled) { depthPrepassEnabled = enabled; }
+	bool IsDepthPrepassEnabled() const { return depthPrepassEnabled; }
+	// Set by AmbientOcclusionPass every Update: its "SSAO enabled" setting AND the depth prepass.
+	// Read by the blur and ForwardPass, which use AO = 1 when it is off.
+	void SetAmbientOcclusionEnabled(bool enabled) { ambientOcclusionEnabled = enabled; }
+	bool IsAmbientOcclusionEnabled() const { return ambientOcclusionEnabled; }
+	// Size of the 3D scene image (Forward's colour target, the prepass targets and the scene depth).
+	// Single source of truth: every scene-sized texture must use this.
+	void GetSceneViewportSize(int& width, int& height) const;
 	HRenderTarget CreateRenderTarget(const char* name, RenderTargetFormat format);
 	HRenderTarget CreateRenderTarget(const char* name, RenderTargetFormat format, int width, int height);
 	HRenderTarget CreateRenderTarget(const char* name, HTexture texture);
 	HDepthBuffer CreateDepthBuffer();
 	HDepthBuffer CreateDepthBuffer(UINT width, UINT height, const char* name);
-	void CreateMesh(HVertexBuffer vbIndexPosition, HVertexBuffer vbIndexColor, HVertexBuffer vbIndexTexture, HVertexBuffer vbNormalsTexture, const CHAR* name);
-	void CreateTexture(const TextureCreateDesc& desc, BYTE* data);
+	HMesh CreateMesh(HVertexBuffer position, HVertexBuffer color = HVertexBuffer::Invalid(),
+		HVertexBuffer texture = HVertexBuffer::Invalid(), HVertexBuffer normals = HVertexBuffer::Invalid(), const CHAR* name = "Unnamed");
 	void PrepareTextureForUpload(std::vector<UINT32>& pixels, unsigned int width, unsigned int height, BYTE* data);
-	void PrepareAndDonwsampleTexture(const std::vector<UINT32>& srcPixels, UINT srcWidth, UINT srcHeight, std::vector<UINT32>& dstPixels, UINT dstWidth, UINT dstHeight);
+	void PrepareAndDonwsampleTexture(const std::vector<UINT32>& srcPixels, UINT srcWidth, UINT srcHeight, std::vector<UINT32>& dstPixels, UINT dstWidth, UINT dstHeight, bool isSrgb);
 	UINT CreateUnorderedAccessView(ID3D12Resource* resource, DXGI_FORMAT format, bool isStatic);
 	UINT CreateCamera(float aspectRatio, DirectX::SimpleMath::Vector3 position, DirectX::SimpleMath::Vector3 rotation);
 	Camera* GetCamera(UINT index) { return cameras[index]; }
@@ -161,6 +203,8 @@ public:
 	// Debug RT viewer (BlitPass writes, ImGuiPass reads)
 	void SetDebugViewActive(bool active) { debugViewActive = active; }
 	bool IsDebugViewActive() const { return debugViewActive; }
+	void SetLinearColorEnabled(bool enabled) { linearColorEnabled = enabled; }
+	bool IsLinearColorEnabled() const { return linearColorEnabled; }
 	bool WasObjectSelected() { return wasObjectSeleced; }
 	void SetWasObjectSelected(bool value) { wasObjectSeleced = value; }
 	uint32_t GetSelectedObjectId() const { return currentSelectedObjectID; }
@@ -189,7 +233,6 @@ public:
 	HBuffer CreateConsantBuffer();
 	HBuffer CreateTextureUploadBuffer(HTexture textureHandle, UINT64 uploadBufferSize);
 	// Geometry
-	HVertexBuffer CreateVertexBuffer(UINT numOfVertices, UINT numOfFloatsPerVertex, FLOAT* meshData, const CHAR* name);
 	HVertexBuffer GenerateColors(float* data, size_t size, UINT numOfTriangles, const CHAR* name);
 	Mesh* GetMesh(HMesh mesh) { return meshes[mesh.Index()]; }
 	// Constants
@@ -234,12 +277,22 @@ public:
 	// Drawing
 	void DrawMesh(HCommandList commandList, HMesh mesh);
 	void Dispatch(HCommandList commandList, UINT threadGroupX, UINT threadGroupY, UINT threadGroupZ);
-	// A huuuuge hack...
+	// Rebuilt from ECS components before rendering; GPU resources live independently.
+private:
 	std::vector<RenderItem> renderItems;
 private:
 	HBuffer CreateConstantBufferInternal(UINT bufferSizeInBytes);
+	void StageBufferUpload(ID3D12Resource* destination, const void* data, UINT64 size);
+	static constexpr UINT64 StagingBufferSize = 256ull * 1024 * 1024;
+	ID3D12Resource* stagingBuffer = nullptr;
+	UINT8* stagingData = nullptr;
+	UINT64 stagingCapacity = 0;
+	UINT64 stagingOffset = 0;
+	HCommandList uploadCommandList;
+	bool uploadPending = false;
 private:
 	DescriptorHeap rtvHeap;
+	EditorViewport editorViewport;
 	DescriptorHeap dsvHeap;
 	DescriptorHeap cbvSrvUavHeap;
 	DescriptorHeap samplerHeap;
@@ -260,10 +313,14 @@ private:
 	SunlightConstants sunlightConstants;
 	SunlightViewProjection sunlightViewProjection;
 	HTexture shadowMapTexture;
+	HDepthBuffer sceneDepthBuffer;
+	bool depthPrepassEnabled = true;
+	bool ambientOcclusionEnabled = true;
 private:
 	uint32_t currentSelectedObjectID = ~0u; // ~0u == invalid ID (aka nothing selected)
 	bool wasObjectSeleced = false;
 	bool debugViewActive = false;
+	bool linearColorEnabled = true;
 	UINT activeCameraIndex = 0;
 };
 

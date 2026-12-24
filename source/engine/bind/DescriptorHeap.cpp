@@ -2,6 +2,8 @@
 #include "../core/DeviceContext.h"
 #include "../Utils.h"
 
+#include <cassert>
+
 void DescriptorHeap::Create(D3D12_DESCRIPTOR_HEAP_TYPE type, DeviceContext* deviceContext)
 {
 	heapType = type;

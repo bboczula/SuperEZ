@@ -139,3 +139,7 @@ python tools/import_scene.py <input.zip|input.obj> --name bmw [options]
 6. **`_Mesh` suffix**: appended to group names (stripped first if already present).
 7. **Multi-material objects**: split into one group/GameObject per material, since the
    engine binds exactly one texture per GameObject.
+8. **Shared textures** (2026-12-19, San Miguel): a `map_Kd` image used by several
+   materials is converted once, as `tex_<image>.bmp`, so the engine loads and uploads it
+   once. PNG conversion runs in a process pool (pure-Python decoding is slow), and MTL
+   paths with backslashes are accepted.

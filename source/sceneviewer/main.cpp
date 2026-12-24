@@ -29,8 +29,11 @@ public:
 
 	std::string GetStartupSceneName() const override
 	{
-		return "slider_1"; // corresponds to assets/chess/chess.xml in your scheme
+		return startupScene;
 	}
+
+	// Name of a scene folder under assets/, e.g. "chess" for assets/chess/chess.xml
+	std::string startupScene = "slider_1";
 };
 
 int main(int argc, char *argv[])
@@ -39,6 +42,17 @@ int main(int argc, char *argv[])
 	engine.CreateRenderResources();
 
 	SceneViewer app;
+	// SceneViewer.exe [<sceneName>] [--d3d-debug] [--gpu-validation]
+	// <sceneName> opens assets/<sceneName>/<sceneName>.xml. Flags starting with
+	// "--" are read by the engine itself (see DeviceContext::EnableDebugLayer).
+	for (int i = 1; i < argc; ++i)
+	{
+		if (argv[i][0] != '\0' && !(argv[i][0] == '-' && argv[i][1] == '-'))
+		{
+			app.startupScene = argv[i];
+			break;
+		}
+	}
 	engine.Run(app);
 	return 0;
 }

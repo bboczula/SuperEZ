@@ -6,10 +6,34 @@
 #include "../../externals/d3dx12/d3dx12.h"
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <wchar.h>
+#include <wctype.h>
 #include <dxgidebug.h>
 #include <d3d12.h>
 
 extern WindowContext windowContext;
+
+namespace
+{
+	// True if the process command line holds flag as a whole argument, e.g. --d3d-debug.
+	bool HasCommandLineFlag(const wchar_t* flag)
+	{
+		const wchar_t* commandLine = GetCommandLineW();
+		const size_t length = wcslen(flag);
+		for (const wchar_t* match = wcsstr(commandLine, flag); match; match = wcsstr(match + 1, flag))
+		{
+			const bool startsArgument = match == commandLine || iswspace(match[-1]) || match[-1] == L'"';
+			const wchar_t next = match[length];
+			const bool endsArgument = next == L'\0' || iswspace(next) || next == L'"';
+			if (startsArgument && endsArgument)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+}
 
 DeviceContext::DeviceContext() : fenceValue(1), currentBackBufferIndex(0)
 {
@@ -184,13 +208,37 @@ void DeviceContext::LogAdapterInfo(IDXGIAdapter* adapter)
 
 void DeviceContext::EnableDebugLayer()
 {
-	ID3D12Debug* debugInterface_0;
-	ExitIfFailed(D3D12GetDebugInterface(IID_PPV_ARGS(&debugInterface_0)));
-	debugInterface_0->EnableDebugLayer();
+	// The debug layer validates every API call as it is recorded. On San Miguel
+	// (2,203 objects, ~68,000 calls a frame) it took frames from ~34 ms to ~121 ms,
+	// so it is off by default in every build. Opt in from the command line:
+	//   --d3d-debug       D3D12 debug layer
+	//   --gpu-validation  debug layer plus GPU-based validation (much slower still)
+	const bool gpuValidation = HasCommandLineFlag(L"--gpu-validation");
+	if (!gpuValidation && !HasCommandLineFlag(L"--d3d-debug"))
+	{
+		return;
+	}
 
-	ID3D12Debug1* debugInterface_1;
-	ExitIfFailed(debugInterface_0->QueryInterface(IID_PPV_ARGS(&debugInterface_1)));
-	debugInterface_1->SetEnableGPUBasedValidation(true);
+	ID3D12Debug* debugInterface_0 = nullptr;
+	if (FAILED(D3D12GetDebugInterface(IID_PPV_ARGS(&debugInterface_0))))
+	{
+		OutputDebugString(L"D3D12 debug layer requested but not available (install the Graphics Tools optional feature)\n");
+		return;
+	}
+	debugInterface_0->EnableDebugLayer();
+	OutputDebugString(L"D3D12 debug layer enabled\n");
+
+	if (gpuValidation)
+	{
+		ID3D12Debug1* debugInterface_1 = nullptr;
+		if (SUCCEEDED(debugInterface_0->QueryInterface(IID_PPV_ARGS(&debugInterface_1))))
+		{
+			debugInterface_1->SetEnableGPUBasedValidation(true);
+			debugInterface_1->Release();
+			OutputDebugString(L"D3D12 GPU-based validation enabled\n");
+		}
+	}
+	debugInterface_0->Release();
 }
 
 void DeviceContext::Signal()
@@ -237,7 +285,9 @@ void DeviceContext::CreateGpuResource(D3D12_HEAP_FLAGS heapFlags, const D3D12_RE
 
 	auto requiresNullClearValue = [](bool isBuffer, bool isRenderTarget, bool isDepthStencil)
 		{
-			return !isBuffer && !isRenderTarget && !isDepthStencil;
+			// Only render targets and depth buffers take an optimized clear value;
+			// passing one for a buffer makes resource creation fail.
+			return isBuffer || (!isRenderTarget && !isDepthStencil);
 		};
 
 	D3D12_CLEAR_VALUE* clearValue = nullptr;

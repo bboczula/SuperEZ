@@ -5,6 +5,7 @@
 #include "../../bind/DescriptorHeap.h"
 #include "../../asset/Mesh.h"
 #include "../../engine/camera/Camera.h"
+#include "../../engine/camera/CameraMove.h"
 #include "../../engine/Engine.h"
 #include "../../engine/states/EngineCommandQueue.h"
 #include "../../bind/CommandList.h"
@@ -17,12 +18,14 @@
 #include <filesystem>
 #include <fstream>
 #include <cmath>
+#include <algorithm>
 
 extern WindowContext windowContext;
 extern DeviceContext deviceContext;
 extern RenderContext renderContext;
 extern Coordinator* editorCoordinator;
 extern Engine* editorEngine;
+extern CameraMove cameraMove;
 
 namespace
 {
@@ -57,6 +60,8 @@ void ImGuiPass::ConfigurePipelineState()
 
 void ImGuiPass::PostAssetLoad()
 {
+	selectedLibraryMesh.clear();
+	assetLibrarySearch[0] = '\0';
 }
 
 void ImGuiPass::Initialize()
@@ -109,6 +114,99 @@ void ImGuiPass::Initialize()
 	colorCopyTexture = renderContext.CreateEmptyTexture(textureDesc);
 }
 
+void ImGuiPass::DrawAssetLibraryWindow(float x, float y, float width, float height)
+{
+	ImGui::SetNextWindowPos(ImVec2(x, y), ImGuiCond_Always);
+	ImGui::SetNextWindowSize(ImVec2(width, height), ImGuiCond_Always);
+	ImGui::Begin("Asset Library", nullptr, ImGuiWindowFlags_NoTitleBar |
+		ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
+	ImGui::SetNextItemOpen(assetLibraryExpanded, ImGuiCond_Always);
+	assetLibraryExpanded = ImGui::CollapsingHeader("Asset Library");
+	if (assetLibraryExpanded)
+	{
+		ImGui::SetNextItemWidth(-1.0f);
+		ImGui::InputTextWithHint("##AssetSearch", "Search assets...", assetLibrarySearch, IM_ARRAYSIZE(assetLibrarySearch));
+
+		// The catalog includes groups that have no instances in the scene.
+		static const std::vector<std::string> emptyLibrary;
+		const auto& meshNames = editorEngine ? editorEngine->GetMeshLibraryGroups() : emptyLibrary;
+		if (!std::binary_search(meshNames.begin(), meshNames.end(), selectedLibraryMesh))
+			selectedLibraryMesh.clear();
+
+		const float footerHeight = ImGui::GetFrameHeightWithSpacing() * 2.0f;
+		if (ImGui::BeginChild("AssetList", ImVec2(0, ImMax(1.0f, ImGui::GetContentRegionAvail().y - footerHeight)), true))
+		{
+			bool hasMatches = false;
+			if (ImGui::BeginTable("LibraryEntries", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable))
+			{
+			ImGui::TableSetupColumn("Mesh group");
+			ImGui::TableSetupColumn("Texture");
+			ImGui::TableHeadersRow();
+			for (const auto& name : meshNames)
+			{
+				if (assetLibrarySearch[0] != '\0' && ImStristr(name.c_str(), nullptr, assetLibrarySearch, nullptr) == nullptr)
+					continue;
+				hasMatches = true;
+				ImGui::TableNextRow();
+				ImGui::TableNextColumn();
+				if (ImGui::Selectable(name.c_str(), selectedLibraryMesh == name,
+					ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick))
+				{
+					selectedLibraryMesh = name;
+					if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !editorEngine->GetLibraryTexture(name).empty())
+						editorEngine->QueueLibraryAsset(name);
+				}
+				ImGui::TableNextColumn();
+				const std::string texture = editorEngine->GetLibraryTexture(name);
+				if (texture.empty())
+					ImGui::TextDisabled("Unassigned");
+				else
+					ImGui::TextUnformatted(texture.c_str());
+			}
+			ImGui::EndTable();
+			}
+			if (editorEngine && !editorEngine->GetMeshLibraryError().empty())
+				ImGui::TextDisabled("%s", editorEngine->GetMeshLibraryError().c_str());
+			else if (!hasMatches)
+				ImGui::TextDisabled(meshNames.empty() ? "No mesh groups in the current library." : "No matching assets.");
+		}
+		ImGui::EndChild();
+		ImGui::BeginDisabled(selectedLibraryMesh.empty() || !editorEngine);
+		const std::string assignedTexture = editorEngine ? editorEngine->GetLibraryTexture(selectedLibraryMesh) : std::string{};
+		ImGui::SetNextItemWidth(ImMin(350.0f, ImGui::GetContentRegionAvail().x * 0.45f));
+		if (ImGui::BeginCombo("Texture", assignedTexture.empty() ? "Choose texture..." : assignedTexture.c_str()))
+		{
+			if (editorEngine)
+			{
+				if (ImGui::Selectable("Unassigned", assignedTexture.empty()))
+					editorEngine->SetLibraryTexture(selectedLibraryMesh, "");
+				for (const auto& texture : editorEngine->GetLibraryTextures())
+				{
+					if (ImGui::Selectable(texture.c_str(), texture == assignedTexture))
+						editorEngine->SetLibraryTexture(selectedLibraryMesh, texture);
+				}
+				if (editorEngine->GetLibraryTextures().empty())
+					ImGui::TextDisabled("No scene textures available.");
+			}
+			ImGui::EndCombo();
+		}
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		ImGui::TextDisabled("Library default for this session");
+		const bool canAdd = editorEngine && !selectedLibraryMesh.empty() && !editorEngine->GetLibraryTexture(selectedLibraryMesh).empty();
+		ImGui::BeginDisabled(!canAdd);
+		if (ImGui::Button("Add to Scene"))
+			editorEngine->QueueLibraryAsset(selectedLibraryMesh);
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		if (editorEngine && !editorEngine->GetLibraryInsertionError().empty())
+			ImGui::TextUnformatted(editorEngine->GetLibraryInsertionError().c_str());
+		else
+			ImGui::TextDisabled(canAdd ? "Double-click to add at the origin." : "Select a mesh and assign a texture to add it.");
+	}
+	ImGui::End();
+}
+
 void ImGuiPass::Update()
 {
 }
@@ -131,6 +229,10 @@ void ImGuiPass::Execute()
 	ImGuiIO& io = ImGui::GetIO();
 
 	float menuHeight = 0.0f;
+	if (editorEngine && io.KeyCtrl && !io.KeyAlt && !io.KeyShift && !io.WantTextInput &&
+		!ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_D, false) &&
+		editorEngine->CanDuplicateObject(renderContext.GetSelectedObjectId()))
+		editorEngine->QueueDuplicateObject(renderContext.GetSelectedObjectId());
 	if (ImGui::BeginMainMenuBar()) {
 		menuHeight = ImGui::GetFrameHeight();
 		if (ImGui::BeginMenu("File")) {
@@ -189,6 +291,10 @@ void ImGuiPass::Execute()
 		if (ImGui::BeginMenu("Debug")) {
 			if (ImGui::MenuItem("Render Pass Settings")) {
 				ImGui::SetWindowFocus("Render Pass Settings");
+			}
+			if (ImGui::MenuItem("Camera Move")) {
+				ImGui::SetWindowCollapsed("Camera Move", false);
+				ImGui::SetWindowFocus("Camera Move");
 			}
 			ImGui::EndMenu();
 		}
@@ -266,6 +372,15 @@ void ImGuiPass::Execute()
 			else if (HasComponent<InfoComponent>(*editorCoordinator, currentSelection))
 			{
 				ImGui::Text("Entity: %u", currentSelection);
+				const bool canDuplicate = editorEngine && editorEngine->CanDuplicateObject(currentSelection);
+				ImGui::BeginDisabled(!canDuplicate);
+				if (ImGui::Button("Duplicate (Ctrl+D)"))
+					editorEngine->QueueDuplicateObject(currentSelection);
+				ImGui::EndDisabled();
+				if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+					ImGui::SetTooltip(canDuplicate ? "Copy at the same position, then move it with Transform." : "Select a mesh object to duplicate. Cameras and lights are not supported.");
+				if (editorEngine && !editorEngine->GetDuplicateError().empty())
+					ImGui::TextWrapped("%s", editorEngine->GetDuplicateError().c_str());
 				DrawComponentSections(*editorCoordinator, currentSelection);
 			}
 			else
@@ -283,11 +398,17 @@ void ImGuiPass::Execute()
 	ImGui::End();
 
 	ImVec2 viewport_pos = ImVec2(400, menuHeight);     // Top-left corner
-	ImVec2 viewport_size = ImVec2(1920 - 400, 1080 - menuHeight - 25);      // 300 px wide, height auto
+	const float availableHeight = ImMax(1.0f, io.DisplaySize.y - menuHeight - 25.0f);
+	const float libraryHeight = assetLibraryExpanded
+		? ImMin(260.0f, availableHeight * 0.35f)
+		: ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y * 2.0f;
+	ImVec2 viewport_size = ImVec2(ImMax(1.0f, io.DisplaySize.x - 400.0f),
+		ImMax(1.0f, availableHeight - libraryHeight));
 
 	ImGui::SetNextWindowPos(viewport_pos, ImGuiCond_Always);
 	ImGui::SetNextWindowSize(viewport_size, ImGuiCond_Always);
-	ImGui::Begin("Viewport");
+	// Clicking the scene must not hide the floating windows behind it
+	ImGui::Begin("Viewport", nullptr, ImGuiWindowFlags_NoBringToFrontOnFocus);
 
 	// When the debug RT viewer is active (Render Pass Settings -> Blit -> Source),
 	// show the visualized texture in the viewport instead of the scene.
@@ -299,11 +420,11 @@ void ImGuiPass::Execute()
 	auto srvHandleGPU = renderContext.GetSrvHeap().GetGPU(DescriptorHeap::HeapPartition::STATIC, finalScene->GetSrvDescriptorIndex());
 	ImTextureID textureID = (ImTextureID)srvHandleGPU.ptr;
 	ImVec2 size = ImGui::GetContentRegionAvail();
-	if (renderContext.IsDebugViewActive())
+	if (size.x > 0.0f && size.y > 0.0f)
 	{
-		// DebugBlitTexture is 16:9; stretching it to the viewport region would
-		// distort it, so fit it by aspect ratio and center it instead.
-		const float textureAspect = 1920.0f / 1080.0f;
+		// Fit the image without stretching when the library changes the available area.
+		const auto imageDesc = finalScene->GetResource()->GetDesc();
+		const float textureAspect = static_cast<float>(imageDesc.Width) / imageDesc.Height;
 		ImVec2 fitted = size;
 		if (fitted.x / fitted.y > textureAspect)
 		{
@@ -318,18 +439,26 @@ void ImGuiPass::Execute()
 		ImGui::SetCursorPos(ImVec2(
 			cursor.x + (size.x - fitted.x) * 0.5f,
 			cursor.y + (size.y - fitted.y) * 0.5f));
+		const ImVec2 imagePosition = ImGui::GetCursorScreenPos();
+		const ImVec2 mainPosition = ImGui::GetMainViewport()->Pos;
+		renderContext.SetEditorViewport(imagePosition.x - mainPosition.x, imagePosition.y - mainPosition.y,
+			fitted.x, fitted.y, !renderContext.IsDebugViewActive() &&
+			ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)); // not through a floating window
 		ImGui::Image(textureID, fitted);
 	}
 	else
 	{
-		ImGui::Image(textureID, size);
+		renderContext.SetEditorViewport(0, 0, 0, 0, false);
 	}
 	ImGui::End();
+
+	DrawAssetLibraryWindow(viewport_pos.x, viewport_pos.y + viewport_size.y, viewport_size.x, libraryHeight);
 
 	if (settings != nullptr)
 	{
 		DrawRenderPassSettingsWindow(settings);
 	}
+	DrawCameraMoveWindow();
 
 	ImGui::SetNextWindowPos(ImVec2(0, ImGui::GetIO().DisplaySize.y - 25));
 	ImGui::SetNextWindowSize(ImVec2(ImGui::GetIO().DisplaySize.x, 25));
@@ -356,6 +485,12 @@ void ImGuiPass::Execute()
 
 	ImGui::Text("%s", vramLabel.c_str());
 	ImGui::PopStyleColor();
+
+	// Frame rate: ImGui averages io.Framerate over the last 60 frames.
+	// This is the whole frame (CPU + GPU + present wait), not GPU time alone.
+	const float fps = ImGui::GetIO().Framerate;
+	ImGui::SameLine(0.0f, 30.0f);
+	ImGui::Text("%.1f FPS  |  %.2f ms", fps, fps > 0.0f ? 1000.0f / fps : 0.0f);
 
 	ImGui::End();
 
@@ -709,6 +844,105 @@ void ImGuiPass::SaveSceneToXml(const std::filesystem::path& path)
 
 	std::ofstream out(path, std::ios::binary);
 	out << printer.CStr();
+}
+
+void ImGuiPass::DrawCameraMoveWindow()
+{
+	ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x - 400.0f, 60.0f), ImGuiCond_FirstUseEver);
+	// Grows as A and B are set, so that Play is never cut off
+	if (!ImGui::Begin("Camera Move", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+	{
+		ImGui::End();
+		return;
+	}
+
+	const float itemWidth = 230.0f;
+	ImGui::PushItemWidth(itemWidth);
+	bool save = false;
+	bool free = cameraMove.IsFree();
+	if (ImGui::Checkbox("Free camera", &free))
+	{
+		cameraMove.SetFree(free);
+	}
+	ImGui::SetItemTooltip("Fly with WASD and right-drag even when the game sets the camera itself.\nSwitch it off to give the camera back to the game.");
+
+	const auto drawPoint = [&save](const char* label, CameraPose& pose, bool& isSet)
+	{
+		ImGui::PushID(label);
+		ImGui::SeparatorText(label);
+		ImGui::BeginDisabled(cameraMove.IsPlaying());
+		if (ImGui::Button("Set from view"))
+		{
+			pose = cameraMove.GetCurrentPose();
+			isSet = true;
+			save = true;
+		}
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		ImGui::BeginDisabled(!isSet);
+		if (ImGui::Button("Go there"))
+		{
+			cameraMove.GoTo(pose);
+		}
+		ImGui::EndDisabled();
+		if (isSet)
+		{
+			ImGui::DragFloat3("Position", &pose.position.x, 0.01f);
+			save |= ImGui::IsItemDeactivatedAfterEdit();
+			float degrees[2] = { DirectX::XMConvertToDegrees(pose.pitch), DirectX::XMConvertToDegrees(pose.yaw) };
+			if (ImGui::DragFloat2("Pitch, yaw", degrees, 0.1f))
+			{
+				pose.pitch = DirectX::XMConvertToRadians(degrees[0]);
+				pose.yaw = DirectX::XMConvertToRadians(degrees[1]);
+			}
+			save |= ImGui::IsItemDeactivatedAfterEdit();
+		}
+		else
+		{
+			ImGui::TextDisabled("Not set");
+		}
+		ImGui::PopID();
+	};
+	drawPoint("A (start)", cameraMove.from, cameraMove.hasFrom);
+	drawPoint("B (end)", cameraMove.to, cameraMove.hasTo);
+
+	ImGui::SeparatorText("Move");
+	const ImGuiSliderFlags clamp = ImGuiSliderFlags_AlwaysClamp;
+	ImGui::DragFloat("Speed (units/s)", &cameraMove.speed, 0.01f, 0.01f, 1000.0f, "%.2f", clamp);
+	save |= ImGui::IsItemDeactivatedAfterEdit();
+	ImGui::DragFloat("Ease in/out (s)", &cameraMove.rampSeconds, 0.01f, 0.0f, 10.0f, "%.2f", clamp);
+	ImGui::SetItemTooltip("How long it takes to get up to speed, and to slow down again. 0 starts and stops at once.");
+	save |= ImGui::IsItemDeactivatedAfterEdit();
+	ImGui::DragFloat("Wait at A (s)", &cameraMove.delaySeconds, 0.01f, 0.0f, 60.0f, "%.2f", clamp);
+	save |= ImGui::IsItemDeactivatedAfterEdit();
+
+	ImGui::BeginDisabled(!cameraMove.CanPlay());
+	if (ImGui::Button(cameraMove.IsPlaying() ? "Stop (F9)" : "Play (F9)", ImVec2(itemWidth, 0.0f)))
+	{
+		if (cameraMove.IsPlaying())
+			cameraMove.Stop();
+		else
+			cameraMove.Play();
+	}
+	ImGui::EndDisabled();
+
+	if (!cameraMove.CanPlay())
+		ImGui::TextDisabled("Set A and B first.");
+	else if (cameraMove.HasArrived())
+		ImGui::TextUnformatted("Waiting at B until you stop it.");
+	else
+		ImGui::Text("Travels for %.1f s.", cameraMove.GetTravelSeconds());
+
+	if (save)
+	{
+		cameraMoveSaveFailed = !cameraMove.Save();
+	}
+	if (cameraMoveSaveFailed)
+	{
+		ImGui::TextUnformatted("Could not save camera_move.xml next to the scene.");
+	}
+	ImGui::PopItemWidth();
+	ImGui::End();
 }
 
 void ImGuiPass::DrawRenderPassSettingsWindow(RenderPassSettings* settings)

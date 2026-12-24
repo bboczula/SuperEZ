@@ -1,5 +1,6 @@
 #include "SelectionPass.h"
 #include "../RenderContext.h"
+#include "../RenderTarget.h"
 #include "../../core/InputLayout.h"
 #include "../../core/DeviceContext.h"
 #include "../../engine/camera/Camera.h"
@@ -50,15 +51,9 @@ void SelectionPass::ConfigurePipelineState()
 	builder.AddSamplerTable(0, 1, D3D12_SHADER_VISIBILITY_PIXEL); // Sampler s0
 	rootSignature = renderContext.CreateRootSignature(builder);
 
-	// Menu height seems to be 20 pixels
-	// The actual viewport size is this ImVec2(1920 - 400, 1080 - menuHeight - 25);
-	int viewportWidth = 1920;
-	int viewportHeight = 1080;
-#if IS_EDITOR
-	const int menuHeight = 20;
-	viewportWidth -= 400; // Assuming the menu takes 400 pixels
-	viewportHeight -= menuHeight - 25; // Assuming the status bar takes 25 pixels
-#endif
+	int viewportWidth = 0;
+	int viewportHeight = 0;
+	renderContext.GetSceneViewportSize(viewportWidth, viewportHeight);
 	renderTarget = renderContext.CreateRenderTarget("RT_Selection", RenderTargetFormat::R32_UINT, viewportWidth, viewportHeight);
 	depthBuffer = renderContext.CreateDepthBuffer();
 	readbackBuffer = renderContext.CreateReadbackBuffer();
@@ -102,8 +97,15 @@ void SelectionPass::Execute()
 	auto mousePositionX = cursorInput.GetMouseX();
 	auto mousePositionY = cursorInput.GetMouseY();
 #if IS_EDITOR
-	mousePositionX -= 400;
-	mousePositionY -= 20; // Adjust for the menu height
+	const auto& viewport = renderContext.GetEditorViewport();
+	const float localX = static_cast<float>(mousePositionX) - viewport.x;
+	const float localY = static_cast<float>(mousePositionY) - viewport.y;
+	if (!viewport.pickable || viewport.width <= 0 || viewport.height <= 0 ||
+		localX < 0 || localY < 0 || localX >= viewport.width || localY >= viewport.height)
+		return;
+	const auto* selectionTarget = renderContext.GetRenderTarget(renderTarget);
+	mousePositionX = static_cast<LONG>(localX / viewport.width * selectionTarget->GetWidth());
+	mousePositionY = static_cast<LONG>(localY / viewport.height * selectionTarget->GetHeight());
 #endif
 
 	// Only request a readback if the user actually clicked this frame

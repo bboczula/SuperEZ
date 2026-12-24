@@ -23,6 +23,10 @@ public:
 	void PostSubmit() override;
 	void Allocate(DeviceContext* deviceContext) override;
 private:
+	void DrawAssetLibraryWindow(float x, float y, float width, float height);
+	bool assetLibraryExpanded = true;
+	char assetLibrarySearch[128] = {};
+	std::string selectedLibraryMesh;
 	void DrawInfoComponent(InfoComponent& info);
 	void DrawTransformComponent(TransformComponent& transform);
 	void DrawInfoSection(Coordinator& coordinator, Entity entity);
@@ -36,6 +40,8 @@ private:
 	std::string OpenFileDialog_Win32(HWND owner = NULL);
 	std::string SaveFileDialog_Win32(HWND owner = NULL);
 	void SaveSceneToXml(const std::filesystem::path& path);
+	void DrawCameraMoveWindow();
+	bool cameraMoveSaveFailed = false;
 	void DrawRenderPassSettingsWindow(RenderPassSettings* settings);
 	HTexture colorCopyTexture; // Texture to copy color data for ImGui rendering
 	RenderPassSettings* settings = nullptr;

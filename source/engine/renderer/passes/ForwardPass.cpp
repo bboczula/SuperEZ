@@ -7,16 +7,20 @@
 #include "../../engine/camera/Camera.h"
 #include "../../engine/camera/Orbit.h"
 #include "../../engine/camera/Free.h"
+#include "../../engine/camera/CameraMove.h"
 #include "../../engine/input/RawInput.h"
 #include "../../bind/RootSignatureBuilder.h"
 #include "../../externals/SimpleMath/SimpleMath.cpp"
 
 #include <pix3.h>
+#include <imgui.h>
+#include <assert.h>
 
 extern DeviceContext deviceContext;
 extern RenderContext renderContext;
 extern WindowContext windowContext;
 extern RawInput rawInput;
+extern CameraMove cameraMove;
 
 ForwardPass::ForwardPass() : RenderPass(L"Forward", L"shaders.hlsl", Type::Graphics)
 {
@@ -63,19 +67,17 @@ void ForwardPass::ConfigurePipelineState()
 	builder.AddCBV(4, D3D12_SHADER_VISIBILITY_PIXEL); // CBV b4 (debug settings)
 	builder.AddConstants(4, 5, 0, D3D12_SHADER_VISIBILITY_PIXEL); // Root Constants @ b5 (camera position)
 	builder.AddConstants(4, 6, 0, D3D12_SHADER_VISIBILITY_PIXEL); // Root Constants @ b6 (material)
+	builder.AddSRVTable(2, 1, D3D12_SHADER_VISIBILITY_PIXEL); // [10] SRV t2 (ambient occlusion), added last so indices 0-9 don't move
 	rootSignature = renderContext.CreateRootSignature(builder);
 
-	// Menu height seems to be 20 pixels
-	// The actual viewport size is this ImVec2(1920 - 400, 1080 - menuHeight - 25);
-	int viewportWidth = 1920;
-	int viewportHeight = 1080;
-#if IS_EDITOR
-	const int menuHeight = 20;
-	viewportWidth -= 400; // Assuming the menu takes 400 pixels
-	viewportHeight -= menuHeight - 25; // Assuming the status bar takes 25 pixels
-#endif
+	int viewportWidth = 0;
+	int viewportHeight = 0;
+	renderContext.GetSceneViewportSize(viewportWidth, viewportHeight);
 	renderTarget = renderContext.CreateRenderTarget("RT_ForwardPass", RenderTargetFormat::RGB8_UNORM, viewportWidth, viewportHeight);
-	depthBuffer = renderContext.CreateDepthBuffer();
+	// Depth normally comes from NormalsAndDepthPrePass: test against it, never write or clear it
+	depthReadOnly = true;
+	// Fallback for "Use depth prepass" off (R12)
+	ownDepthBuffer = renderContext.CreateDepthBuffer(viewportWidth, viewportHeight, "DB_ForwardOwn");
 	sunlightBuffer = renderContext.CreateConsantBuffer<SunlightConstants>();
 	const SunlightConstants& sunlightConstants = renderContext.GetSunlightConstants();
 	renderContext.UpdateConstantBuffer(sunlightBuffer, &sunlightConstants, sizeof(sunlightConstants));
@@ -93,10 +95,38 @@ void ForwardPass::ConfigurePipelineState()
 
 void ForwardPass::Initialize()
 {
+	// R6: Forward tests against the prepass depth and will read AO at SV_Position, so sizes must match
+	const auto colorDesc = renderContext.GetTexture(renderContext.GetTexture(renderTarget))->GetResource()->GetDesc();
+	const auto depthDesc = renderContext.GetTexture(renderContext.GetTexture(renderContext.GetSceneDepthBuffer()))->GetResource()->GetDesc();
+	assert(colorDesc.Width == depthDesc.Width && colorDesc.Height == depthDesc.Height && "Forward target and scene depth sizes differ");
+	(void)colorDesc; (void)depthDesc; // unused when asserts are compiled out
+
+	// AmbientOcclusionBlurPass comes earlier in the graph, so its texture exists by now
+	ambientOcclusionTexture = renderContext.GetTexture("RT_AmbientOcclusion");
+	assert(ambientOcclusionTexture.IsValid() && "Forward needs AmbientOcclusionBlurPass before it");
+
+	// Second PSO with the default depth state (LESS, writes on) for when the prepass is off
+	pipelineStateWritesDepth = renderContext.CreatePipelineState(&deviceContext, rootSignature, vertexShader, pixelShader,
+		inputLayout, renderTarget, false);
 }
 
 void ForwardPass::Update()
 {
+	renderContext.SetLinearColorEnabled(useLinearLighting);
+
+	// Keep the recorded path clean: no flying while a camera move plays
+	if (cameraMove.IsPlaying())
+	{
+		return;
+	}
+#if IS_EDITOR
+	// Numbers typed into an editor field must not move the camera (numpad 1, 3 and 7 would)
+	if (ImGui::GetIO().WantTextInput)
+	{
+		return;
+	}
+#endif
+
 	if (rawInput.IsKeyDown(VK_NUMPAD1) || rawInput.IsKeyDown(VK_NUMPAD3) || rawInput.IsKeyDown(VK_NUMPAD7))
 	{
 		// There is a crash, somehow we keep entering this condition, even though we don't press any key
@@ -152,11 +182,16 @@ void ForwardPass::Update()
 
 void ForwardPass::Execute()
 {
-	renderContext.SetupRenderPass(commandList, pipelineState, rootSignature);
+	const bool usePrepassDepth = renderContext.IsDepthPrepassEnabled();
+	renderContext.SetupRenderPass(commandList, usePrepassDepth ? pipelineState : pipelineStateWritesDepth, rootSignature);
 	renderContext.SetDescriptorHeap(commandList);
+	depthBuffer = usePrepassDepth ? renderContext.GetSceneDepthBuffer() : ownDepthBuffer;
 	renderContext.BindRenderTargetWithDepth(commandList, renderTarget, depthBuffer);
 	renderContext.CleraRenderTarget(commandList, renderTarget);
-	renderContext.ClearDepthBuffer(commandList, depthBuffer);
+	if (!usePrepassDepth)
+	{
+		renderContext.ClearDepthBuffer(commandList, depthBuffer);
+	}
 
 	auto type = isPerspectiveCamera ? Camera::CameraType::PERSPECTIVE : Camera::CameraType::ORTHOGRAPHIC;
 	renderContext.GetActiveCamera()->SetType(type);
@@ -171,6 +206,8 @@ void ForwardPass::Execute()
 	renderContext.UpdateConstantBuffer(sunlightViewProjectionBuffer, &sunlightViewProjection, sizeof(sunlightViewProjection));
 	renderContext.BindConstantBuffer(commandList, sunlightViewProjectionBuffer, 6);
 	debugSettings.visualizeSelectedMip = visualizeSelectedMip ? 1 : 0;
+	debugSettings.useAmbientOcclusion = renderContext.IsAmbientOcclusionEnabled() ? 1 : 0;
+	debugSettings.showAmbientOcclusionOnly = showAmbientOcclusionOnly ? 1 : 0;
 	renderContext.UpdateConstantBuffer(debugSettingsBuffer, &debugSettings, sizeof(debugSettings));
 	renderContext.BindConstantBuffer(commandList, debugSettingsBuffer, 7);
 	HTexture shadowMapTexture = renderContext.GetShadowMapTexture();
@@ -178,6 +215,9 @@ void ForwardPass::Execute()
 	{
 		renderContext.BindTextureSRV(commandList, shadowMapTexture, 5);
 	}
+	// Read by the pixel shader this time, hence PIXEL_SHADER_RESOURCE (the AO passes used NON_PIXEL)
+	renderContext.TransitionTo(commandList, ambientOcclusionTexture, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+	renderContext.BindTextureSRV(commandList, ambientOcclusionTexture, 10);
 
 	const auto& items = renderContext.GetRenderItems();
 	for (const RenderItem& item : items)
@@ -193,6 +233,8 @@ void ForwardPass::Execute()
 		renderContext.BindTexture(commandList, item.texture, 3);
 		renderContext.DrawMesh(commandList, item.mesh);
 	}
+
+	renderContext.TransitionBack(commandList, ambientOcclusionTexture);
 }
 
 void ForwardPass::PostSubmit()
@@ -235,6 +277,14 @@ void ForwardPass::RegisterSettings(RenderPassSettings& settings)
 		0xff00ffff
 	};
 
+#if ENABLE_COLOR_PIPELINE_DEBUG
+	settings.AddBool(
+		GetName(),
+		"use_linear_lighting",
+		"Use Linear Lighting (mips always linear)",
+		&useLinearLighting);
+#endif
+
 	settings.AddCombo(
 		GetName(),
 		"mip_mode",
@@ -266,6 +316,12 @@ void ForwardPass::RegisterSettings(RenderPassSettings& settings)
 		"visualize_selected_mip",
 		"Visualize selected mip",
 		&visualizeSelectedMip);
+
+	settings.AddBool(
+		GetName(),
+		"show_ao_only",
+		"Show AO only",
+		&showAmbientOcclusionOnly);
 
 	settings.AddColorLegend(
 		GetName(),
