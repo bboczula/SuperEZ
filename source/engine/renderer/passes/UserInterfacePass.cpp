@@ -82,7 +82,7 @@ namespace
 		{ 0, 0, false },
 		{ 1, 4, true },
 		{ 2, 6, true },
-		{ 7, 4, true }
+		{ 8, 4, true }
 	};
 
 	constexpr FontAtlasData CreateBitmapFontAtlasData()
