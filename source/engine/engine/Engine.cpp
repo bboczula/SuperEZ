@@ -1007,7 +1007,7 @@ void Engine::LoadSceneAssets(std::string sceneName)
 void Engine::LoadEngineAssets()
 {
 	ZoneScopedN("Load engine assets");
-	auto path = std::filesystem::current_path() / "assets" / "engine" / "bitmap_font_minogram.bmp";
+	auto path = std::filesystem::current_path() / "assets" / "engine" / "bitmap_font_monogram.bmp";
 	AssetSuiteSession assets;
 	std::vector<uint8_t> imageOutput;
 	UINT width = 0, height = 0;
